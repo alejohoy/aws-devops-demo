@@ -1,0 +1,15 @@
+# Dependencias
+node_modules/
+
+# Artefactos de build de Next.js
+.next/
+out/
+
+# Entorno local (nunca versionar secretos)
+.env
+.env.*
+!.env.example
+
+# Varios
+*.tsbuildinfo
+next-env.d.ts

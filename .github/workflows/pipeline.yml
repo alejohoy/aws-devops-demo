@@ -1,0 +1,685 @@
+# CI_CD_Pipeline (Reqs 7.7, 7.8, 8.1, 10.1, 10.2, 10.6)
+#
+# Stage flow documented in docs/deployment-strategy.md. Every stage is an
+# independent job: when one fails, GitHub Actions reports the failed stage and
+# leaves the later ones as `skipped`, so no change ever reaches an Environment
+# without the previous stages being green.
+#
+#   1. CI            - tests of the IaC, the Backend_API and the Frontend
+#   2. Build         - docker build of both images, tagged with the commit SHA
+#   3. Push dev      - docker push to the dev Container_Registry
+#   4. IaC plan      - cdk synth + cdk diff of dev (reviewable plan)
+#   5. Deploy dev    - cdk deploy of the dev stacks with the same image tag
+#   6. Smoke tests   - scripts/smoke-tests.sh against the dev entry point
+#   7. Approval      - GitHub Environment `prod` with required reviewers
+#   8. Push prod     - the images validated in dev are re-tagged and published
+#                      to the prod Container_Registry, without rebuilding
+#   9. Deploy prod   - cdk diff + cdk deploy of the prod stacks with the same
+#                      image tag (rolling update + circuit breaker)
+#
+# Authentication: GitHub OIDC assumes the dedicated IAM role of the target
+# Environment (`secrets.AWS_DEPLOY_ROLE_ARN`, defined in the GitHub Environment).
+# No long-lived AWS keys are stored in the Repository (Req 8.1).
+#
+# Triggers:
+#
+#   push to `main`    - the full flow, stages 1 to 9.
+#   pull_request      - stages 1 and 2 only: the three test suites and both
+#                       `docker build` runs. Nothing is published and no
+#                       Environment is touched, so a change is validated before
+#                       it reaches `main` instead of after.
+#   workflow_dispatch - a manual run. With the `image_tag` input it becomes the
+#                       redeployment path documented in
+#                       docs/deployment-strategy.md: an image tag that was
+#                       already built and published is deployed again, skipping
+#                       the build and the publication stages.
+#
+# Documentation-only changes are excluded through `paths-ignore`: they cannot
+# alter a template or an image, so they do not justify a deployment.
+
+name: CI_CD_Pipeline
+
+on:
+  push:
+    branches: [main]
+    # Duplicated below on purpose: GitHub Actions does not resolve YAML anchors
+    # in workflow files, so the two lists have to be kept in sync by hand.
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".vscode/**"
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".vscode/**"
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: >-
+          Tag of an image already published to the Environment's repositories
+          (the commit SHA) to deploy again. Leave it empty to build and publish
+          the images of this ref.
+        required: false
+        type: string
+
+# Least privilege by default: only the jobs that talk to AWS request an OIDC token.
+permissions:
+  contents: read
+
+# One pipeline run at a time per ref. A run against `main` is never cancelled
+# halfway through a deployment; a pull request run carries no deployment, so a
+# new push to the branch supersedes it.
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "22"
+  CDK_VERSION: "2.178.1"
+  # Unique per-build identifier: the images and the IaC context share it
+  # (Req 7.7). A manual run may override it to deploy a tag that was already
+  # published, which is what makes the redeployment path possible.
+  IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
+  # Fargate tasks run on linux/amd64.
+  IMAGE_PLATFORM: linux/amd64
+  DEV_STACK_SELECTOR: awsdemo-dev-*
+  PROD_STACK_SELECTOR: awsdemo-prod-*
+  # Compute stack of the dev Environment: publishes the load balancer DNS name
+  # used as a fallback entry point when the Environment declares no domain.
+  DEV_COMPUTE_STACK: awsdemo-dev-compute
+
+jobs:
+  # --------------------------------------------------------------------------
+  # Stage 1 - CI: the pipeline stops here before building any image.
+  # --------------------------------------------------------------------------
+  ci-iac:
+    name: Stage 1 - CI (IaC)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: infra/requirements.txt
+
+      - name: Install IaC dependencies
+        working-directory: infra
+        run: pip install -r requirements.txt
+
+      - name: Run IaC tests (template assertions and property tests)
+        working-directory: infra
+        run: pytest
+
+      - name: Report failed stage
+        if: failure()
+        run: echo "::error title=Stage 1 - CI (IaC)::The IaC tests failed; no image was built or published"
+
+  ci-backend:
+    name: Stage 1 - CI (Backend_API)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: app/backend/requirements-dev.txt
+
+      - name: Install Backend_API dependencies
+        working-directory: app/backend
+        run: pip install -r requirements-dev.txt
+
+      - name: Run Backend_API tests
+        working-directory: app/backend
+        run: pytest
+
+      - name: Report failed stage
+        if: failure()
+        run: echo "::error title=Stage 1 - CI (Backend_API)::The Backend_API tests failed; no image was built or published"
+
+  ci-frontend:
+    name: Stage 1 - CI (Frontend)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+
+      - name: Install Frontend dependencies
+        working-directory: app/frontend
+        run: npm ci
+
+      - name: Lint
+        working-directory: app/frontend
+        run: npm run lint
+
+      - name: Type check
+        working-directory: app/frontend
+        run: npm run typecheck
+
+      - name: Run Frontend tests
+        working-directory: app/frontend
+        run: npm test
+
+      - name: Report failed stage
+        if: failure()
+        run: echo "::error title=Stage 1 - CI (Frontend)::The Frontend checks failed; no image was built or published"
+
+  # --------------------------------------------------------------------------
+  # Stage 2 - Build: verifies that both Dockerfiles produce a runnable image
+  # (Req 7.2) and leaves them as artifacts. Nothing is published yet, so a
+  # failure in either build cannot leave partial images in the
+  # Container_Registry (Req 7.8).
+  #
+  # This stage runs on a pull request too: a broken Dockerfile is reported
+  # before the merge. It is skipped only when a manual run asks for an
+  # `image_tag` that is already published, because there is nothing to build.
+  # --------------------------------------------------------------------------
+  build:
+    name: Stage 2 - Build image (${{ matrix.component }})
+    runs-on: ubuntu-latest
+    needs: [ci-iac, ci-backend, ci-frontend]
+    if: ${{ !inputs.image_tag }}
+    strategy:
+      # Both images are built even if one fails, so the log reports every
+      # broken Dockerfile in a single run.
+      fail-fast: false
+      matrix:
+        include:
+          - component: backend-api
+            context: app/backend
+          - component: frontend
+            context: app/frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        run: |
+          docker buildx build \
+            --platform "$IMAGE_PLATFORM" \
+            --tag "${{ matrix.component }}:$IMAGE_TAG" \
+            --load \
+            "${{ matrix.context }}"
+
+      - name: Export image as an artifact
+        run: docker save "${{ matrix.component }}:$IMAGE_TAG" | gzip > "${{ matrix.component }}.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.component }}
+          path: ${{ matrix.component }}.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Report failed stage
+        if: failure()
+        run: echo "::error title=Stage 2 - Build (${{ matrix.component }})::The image build failed; nothing was published to the Container_Registry"
+
+  # --------------------------------------------------------------------------
+  # Stage 3 - Push to the dev Container_Registry. `needs: build` waits for every
+  # leg of the build matrix, so the push only runs when both images are ready.
+  #
+  # This is the first stage that leaves the Repository, so it is where the
+  # pull request flow stops: a pull request validates and builds, and publishes
+  # nothing. It is also skipped on a redeployment, because the requested tag is
+  # already in the Environment's repositories.
+  # --------------------------------------------------------------------------
+  push-dev:
+    name: Stage 3 - Push to ECR dev
+    runs-on: ubuntu-latest
+    needs: build
+    if: ${{ github.event_name != 'pull_request' && !inputs.image_tag }}
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Assume the dev IAM role through OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          role-session-name: pipeline-push-dev-${{ github.run_id }}
+
+      - name: Log in to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          merge-multiple: true
+          path: images
+
+      - name: Load the images built in stage 2
+        run: |
+          for archive in images/*.tar.gz; do
+            gunzip -c "$archive" | docker load
+          done
+
+      - name: Push the images to the dev repositories
+        env:
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+        run: |
+          for component in backend-api frontend; do
+            target="$ECR_REGISTRY/awsdemo/dev/$component:$IMAGE_TAG"
+            docker tag "$component:$IMAGE_TAG" "$target"
+            docker push "$target"
+          done
+
+      - name: Report failed stage
+        if: failure()
+        run: echo "::error title=Stage 3 - Push to ECR dev::The image publication failed; the dev Environment keeps running the previous image"
+
+  # --------------------------------------------------------------------------
+  # Stage 4 - IaC plan: cdk synth validates the templates and cdk diff leaves a
+  # reviewable change plan in the job log and in the run summary (Req 10.1).
+  # --------------------------------------------------------------------------
+  plan-dev:
+    name: Stage 4 - IaC plan (dev)
+    runs-on: ubuntu-latest
+    # On a redeployment `build` and `push-dev` are skipped, so the CI jobs are
+    # named here explicitly: that path still requires the three suites to be
+    # green before any Infrastructure is touched. A skipped dependency is
+    # allowed, a failed or cancelled one is not.
+    needs: [ci-iac, ci-backend, ci-frontend, build, push-dev]
+    if: >-
+      ${{ always()
+      && github.event_name != 'pull_request'
+      && needs['ci-iac'].result == 'success'
+      && needs['ci-backend'].result == 'success'
+      && needs['ci-frontend'].result == 'success'
+      && needs['build'].result != 'failure'
+      && needs['build'].result != 'cancelled'
+      && needs['push-dev'].result != 'failure'
+      && needs['push-dev'].result != 'cancelled' }}
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: infra/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install the CDK CLI and the IaC dependencies
+        working-directory: infra
+        run: |
+          npm install -g "aws-cdk@$CDK_VERSION"
+          pip install -r requirements.txt
+
+      - name: Assume the dev IAM role through OIDC
+        id: aws-credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          role-session-name: pipeline-plan-dev-${{ github.run_id }}
+
+      # On a redeployment nothing was built or published in this run, so the tag
+      # is taken on trust from the input. Confirm it exists before planning a
+      # change that would otherwise leave the service unable to start its tasks.
+      - name: Verify that the requested image tag exists in dev
+        if: ${{ inputs.image_tag }}
+        run: |
+          for component in backend-api frontend; do
+            if ! aws ecr describe-images \
+              --repository-name "awsdemo/dev/$component" \
+              --image-ids imageTag="$IMAGE_TAG" > /dev/null 2>&1; then
+              echo "::error title=Stage 4 - IaC plan (dev)::awsdemo/dev/$component:$IMAGE_TAG does not exist; the requested tag was never published to dev"
+              exit 1
+            fi
+          done
+
+      - name: Synthesize the dev templates
+        working-directory: infra
+        env:
+          AWS_ACCOUNT_ID: ${{ steps.aws-credentials.outputs.aws-account-id }}
+        run: cdk synth "$DEV_STACK_SELECTOR" -c image_tag="$IMAGE_TAG" > /dev/null
+
+      - name: Generate the reviewable change plan (cdk diff)
+        working-directory: infra
+        env:
+          AWS_ACCOUNT_ID: ${{ steps.aws-credentials.outputs.aws-account-id }}
+        run: |
+          cdk diff "$DEV_STACK_SELECTOR" -c image_tag="$IMAGE_TAG" 2>&1 | tee cdk-diff-dev.txt
+          {
+            echo "### cdk diff (dev) - image_tag \`$IMAGE_TAG\`"
+            echo '```'
+            cat cdk-diff-dev.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report failed stage
+        if: failure()
+        run: echo "::error title=Stage 4 - IaC plan (dev)::Synthesis or the diff failed; no change was applied to the Infrastructure"
+
+  # --------------------------------------------------------------------------
+  # Stage 5 - Deploy dev: applies the stacks with the tag of the images
+  # published in stage 3. A failure triggers the CloudFormation rollback and the
+  # later stages are left as `skipped`.
+  # --------------------------------------------------------------------------
+  deploy-dev:
+    name: Stage 5 - Deploy dev
+    runs-on: ubuntu-latest
+    needs: plan-dev
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: infra/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install the CDK CLI and the IaC dependencies
+        working-directory: infra
+        run: |
+          npm install -g "aws-cdk@$CDK_VERSION"
+          pip install -r requirements.txt
+
+      - name: Assume the dev IAM role through OIDC
+        id: aws-credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          role-session-name: pipeline-deploy-dev-${{ github.run_id }}
+
+      - name: Deploy the dev stacks
+        working-directory: infra
+        env:
+          AWS_ACCOUNT_ID: ${{ steps.aws-credentials.outputs.aws-account-id }}
+        # The change plan was already reviewed in stage 4, so the deployment
+        # runs unattended (`--require-approval never`).
+        run: |
+          cdk deploy "$DEV_STACK_SELECTOR" \
+            -c image_tag="$IMAGE_TAG" \
+            --require-approval never \
+            --outputs-file cdk-outputs-dev.json
+
+      - name: Report failed stage
+        if: failure()
+        run: echo "::error title=Stage 5 - Deploy dev::The deployment failed; CloudFormation rolled the stack back and nothing is promoted to prod"
+  # --------------------------------------------------------------------------
+  # Stage 6 - Smoke tests against dev: validates the public entry point of the
+  # Environment that was just deployed (Reqs 7.3, 7.4, 3.5, 8.5). A failure
+  # leaves the run in a failed state before the approval stage, so it blocks the
+  # promotion to prod (Reqs 10.2, 10.6).
+  # --------------------------------------------------------------------------
+  smoke-tests-dev:
+    name: Stage 6 - Smoke tests (dev)
+    runs-on: ubuntu-latest
+    needs: deploy-dev
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Assume the dev IAM role through OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          role-session-name: pipeline-smoke-dev-${{ github.run_id }}
+
+      - name: Resolve the dev public entry point
+        id: entry-point
+        # The domain comes from the Environment configuration (`domain_name` in
+        # infra/config/environments.py), the single source of truth for the
+        # public entry point. When the Environment declares no domain the
+        # compute stack deploys without a certificate (documented synthesis
+        # warning), so the load balancer DNS name published as a stack output is
+        # used and the checks run over HTTP.
+        working-directory: infra
+        run: |
+          domain="$(python -c 'from config.environments import get_environments; print(get_environments()["dev"].domain_name or "")')"
+          if [ -n "$domain" ]; then
+            echo "domain=$domain" >> "$GITHUB_OUTPUT"
+            echo "tls=true" >> "$GITHUB_OUTPUT"
+            echo "Entry point resolved from the Environment configuration: https://$domain"
+          else
+            domain="$(aws cloudformation describe-stacks \
+              --stack-name "$DEV_COMPUTE_STACK" \
+              --query "Stacks[0].Outputs[?OutputKey=='LoadBalancerDnsName'].OutputValue" \
+              --output text)"
+            if [ -z "$domain" ] || [ "$domain" = "None" ]; then
+              echo "::error title=Stage 6 - Smoke tests (dev)::The dev public entry point could not be resolved: the Environment declares no 'domain_name' and the $DEV_COMPUTE_STACK stack publishes no LoadBalancerDnsName output"
+              exit 1
+            fi
+            echo "domain=$domain" >> "$GITHUB_OUTPUT"
+            echo "tls=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Stage 6 - Smoke tests (dev)::The dev Environment declares no 'domain_name': the smoke tests run over HTTP against $domain and the HTTP to HTTPS redirect check is skipped"
+          fi
+
+      - name: Run the smoke tests against dev
+        env:
+          SMOKE_DOMAIN: ${{ steps.entry-point.outputs.domain }}
+          SMOKE_TLS: ${{ steps.entry-point.outputs.tls }}
+        run: |
+          args=("$SMOKE_DOMAIN")
+          if [ "$SMOKE_TLS" != "true" ]; then
+            args+=(--no-tls)
+          fi
+          ./scripts/smoke-tests.sh "${args[@]}"
+
+      - name: Report failed stage
+        if: failure()
+        # The script's exit code identifies the failed check: 2 SSR home page,
+        # 3 Backend_API status, 4 HTTP to HTTPS redirect.
+        run: echo "::error title=Stage 6 - Smoke tests (dev)::The dev smoke tests failed; the version is not promoted to prod (see the failed check in the step log)"
+
+  # --------------------------------------------------------------------------
+  # Stages 7-8 - Explicit approval and promotion of the images to prod.
+  #
+  # Stage 7 (Req 10.3): `environment: prod` is a GitHub Environment configured
+  # with required reviewers, so the job stays pending until an Operator approves
+  # it. GitHub records the approval (user, timestamp and optional comment) in
+  # the workflow run itself. A rejection, or no approval, ends the run without
+  # applying any change to prod.
+  #
+  # Stage 8: the images built in stage 2 and validated by the dev smoke tests
+  # are re-tagged and published to the prod repositories keeping the commit SHA
+  # tag. Nothing is rebuilt: the artifacts loaded here are bit for bit the ones
+  # that ran in dev, so the promoted version is traceable to a single build
+  # (Req 10.6 - the stage only runs when stages 1-6 are green).
+  # --------------------------------------------------------------------------
+  # On a redeployment this stage is skipped: there is no stage 2 artifact to
+  # promote, and the Environment's role is scoped to its own repositories, so it
+  # cannot copy an image across registries. The `image_tag` of a redeployment
+  # must therefore already be published to the prod repositories, which
+  # `deploy-prod` verifies before applying anything. The approval is not lost:
+  # `deploy-prod` declares the same `prod` Environment.
+  # --------------------------------------------------------------------------
+  push-prod:
+    name: Stages 7-8 - Approval and push to ECR prod
+    runs-on: ubuntu-latest
+    needs: smoke-tests-dev
+    if: ${{ github.event_name != 'pull_request' && !inputs.image_tag }}
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Assume the prod IAM role through OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          role-session-name: pipeline-push-prod-${{ github.run_id }}
+
+      - name: Log in to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          merge-multiple: true
+          path: images
+
+      - name: Load the images validated in dev
+        run: |
+          for archive in images/*.tar.gz; do
+            gunzip -c "$archive" | docker load
+          done
+
+      - name: Re-tag and push the images to the prod repositories
+        env:
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+        run: |
+          {
+            echo "### Images promoted to prod - image_tag \`$IMAGE_TAG\`"
+            echo ""
+            echo "| Component | Image | Digest |"
+            echo "| --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for component in backend-api frontend; do
+            target="$ECR_REGISTRY/awsdemo/prod/$component:$IMAGE_TAG"
+            # No `docker build` here: the local image comes from the stage 2
+            # artifact, so only the tag changes.
+            docker tag "$component:$IMAGE_TAG" "$target"
+            docker push "$target"
+            digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$target" | cut -d@ -f2)"
+            echo "| $component | \`awsdemo/prod/$component:$IMAGE_TAG\` | \`$digest\` |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Report failed stage
+        if: failure()
+        run: echo "::error title=Stages 7-8 - Approval and push to ECR prod::The promotion of the images failed; the prod Environment keeps running the previous version"
+
+  # --------------------------------------------------------------------------
+  # Stage 9 - Deploy prod: cdk diff leaves the reviewable plan of the prod
+  # change in the log and in the run summary, and cdk deploy applies the stacks
+  # with the same `image_tag` promoted in stage 8.
+  #
+  # Availability during the deployment is provided by the `EcsWebService`
+  # construct: rolling update with `minimum_healthy_percent=100` /
+  # `maximum_percent=200` (Req 10.4) and a deployment circuit breaker with
+  # `rollback=true`, which keeps the previous version in service and prevents
+  # the failed one from receiving traffic (Req 10.5). No extra step in the
+  # pipeline is needed for the rollback.
+  # --------------------------------------------------------------------------
+  deploy-prod:
+    name: Stage 9 - Deploy prod
+    runs-on: ubuntu-latest
+    # `push-prod` is skipped on a redeployment, but the dev smoke tests are
+    # never optional: prod is only reachable through a green stage 6 (Req 10.6).
+    needs: [smoke-tests-dev, push-prod]
+    if: >-
+      ${{ always()
+      && github.event_name != 'pull_request'
+      && needs['smoke-tests-dev'].result == 'success'
+      && needs['push-prod'].result != 'failure'
+      && needs['push-prod'].result != 'cancelled' }}
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: infra/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install the CDK CLI and the IaC dependencies
+        working-directory: infra
+        run: |
+          npm install -g "aws-cdk@$CDK_VERSION"
+          pip install -r requirements.txt
+
+      - name: Assume the prod IAM role through OIDC
+        id: aws-credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          role-session-name: pipeline-deploy-prod-${{ github.run_id }}
+
+      # A redeployment skips stage 8, so no image was promoted in this run. The
+      # tag must already be in the prod repositories from an earlier promotion:
+      # fail here with a clear reason instead of deploying a task definition that
+      # points at an image the ECS agent cannot pull.
+      - name: Verify that the requested image tag exists in prod
+        if: ${{ inputs.image_tag }}
+        run: |
+          for component in backend-api frontend; do
+            if ! aws ecr describe-images \
+              --repository-name "awsdemo/prod/$component" \
+              --image-ids imageTag="$IMAGE_TAG" > /dev/null 2>&1; then
+              echo "::error title=Stage 9 - Deploy prod::awsdemo/prod/$component:$IMAGE_TAG does not exist; only a tag already promoted to prod can be redeployed"
+              exit 1
+            fi
+          done
+
+      - name: Generate the reviewable change plan (cdk diff)
+        working-directory: infra
+        env:
+          AWS_ACCOUNT_ID: ${{ steps.aws-credentials.outputs.aws-account-id }}
+        run: |
+          cdk diff "$PROD_STACK_SELECTOR" -c image_tag="$IMAGE_TAG" 2>&1 | tee cdk-diff-prod.txt
+          {
+            echo "### cdk diff (prod) - image_tag \`$IMAGE_TAG\`"
+            echo '```'
+            cat cdk-diff-prod.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy the prod stacks
+        working-directory: infra
+        env:
+          AWS_ACCOUNT_ID: ${{ steps.aws-credentials.outputs.aws-account-id }}
+        # The approval of stage 7 and the diff of this job are the review point,
+        # so the deployment itself runs unattended (`--require-approval never`).
+        run: |
+          cdk deploy "$PROD_STACK_SELECTOR" \
+            -c image_tag="$IMAGE_TAG" \
+            --require-approval never \
+            --outputs-file cdk-outputs-prod.json
+
+      - name: Report failed stage
+        if: failure()
+        run: echo "::error title=Stage 9 - Deploy prod::The prod deployment failed; the ECS circuit breaker restored the previous version of the service and CloudFormation rolled the stack back"

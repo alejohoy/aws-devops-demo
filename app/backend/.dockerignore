@@ -1,0 +1,26 @@
+# Minimal context for the Backend_API image build
+.venv
+venv
+__pycache__
+*.py[cod]
+*.egg-info
+.pytest_cache
+.hypothesis
+.mypy_cache
+.ruff_cache
+
+# Dependencies and tests that are not part of the runtime image
+requirements-dev.txt
+tests
+pyproject.toml
+
+# Never copy local configuration or secrets into the image
+.env
+.env.*
+!.env.example
+
+# Development artifacts
+Dockerfile
+.dockerignore
+.git
+.gitignore
