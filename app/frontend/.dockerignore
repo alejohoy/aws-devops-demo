@@ -1,0 +1,18 @@
+# Minimal context for the Frontend image build
+node_modules
+.next
+out
+npm-debug.log*
+*.tsbuildinfo
+next-env.d.ts
+
+# Never copy local configuration or secrets into the image
+.env
+.env.*
+!.env.example
+
+# Development artifacts
+Dockerfile
+.dockerignore
+.git
+.gitignore

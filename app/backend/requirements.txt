@@ -1,0 +1,6 @@
+# Backend_API runtime dependencies (pinned versions)
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+psycopg[binary]==3.2.9
+# Validación de JWT de Cognito (RS256 contra el JWKS del User Pool).
+PyJWT[crypto]==2.10.1

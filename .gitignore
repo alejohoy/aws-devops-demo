@@ -14,8 +14,11 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+# Scoped to the repository root on purpose: the bare `lib/` pattern of the
+# Python template matches any directory named `lib` at any depth, which silently
+# excluded `app/frontend/src/lib/` (the Frontend helpers and their tests).
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -216,3 +219,28 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# macOS
+.DS_Store
+
+# AWS CDK: synthesis artefacts and sensitive account identifiers
+cdk.out/
+.cdk.staging/
+cdk.context.json
+# Template dumps left behind by `cdk synth --json` / `cdk diff` debugging: they
+# embed the whole synthesized Infrastructure, including account identifiers.
+infra/before.json
+infra/after.json
+
+# Secrets and credentials
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.aws/
+aws-credentials*
+credentials.json
+secrets.json
+*.secrets
