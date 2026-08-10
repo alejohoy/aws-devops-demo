@@ -1,15 +1,14 @@
-# Dependencias
+# Dependencies
 node_modules/
 
-# Artefactos de build de Next.js
+# Next.js build artefacts
 .next/
 out/
 
-# Entorno local (nunca versionar secretos)
+# Local environment (never commit secrets)
 .env
 .env.*
 !.env.example
 
-# Varios
+# Miscellaneous
 *.tsbuildinfo
-next-env.d.ts

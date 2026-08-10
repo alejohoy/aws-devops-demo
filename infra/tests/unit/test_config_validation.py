@@ -1,7 +1,7 @@
 """Unit tests for the fail-fast validation of the per-Environment configuration.
 
-They cover concrete examples of the rules in ``config/validation.py``
-(Reqs 1.5, 1.7, 2.6, 2.7, 4.3, 4.6). The universal properties are verified in
+They cover concrete examples of the rules in ``config/validation.py``.
+The universal properties are verified in
 ``tests/properties/`` (Properties 1 and 2).
 """
 
@@ -32,14 +32,14 @@ def test_default_environments_are_valid() -> None:
 
 
 def test_normalization_forces_deletion_protection_in_prod() -> None:
-    """In prod deletion protection is forced (Req 4.6)."""
+    """In prod deletion protection is forced."""
     prod = dataclasses.replace(get_prod_config(), db_deletion_protection=False)
 
     assert normalize_config(prod).db_deletion_protection is True
 
 
 def test_normalization_respects_non_prod_deletion_protection() -> None:
-    """Outside prod the input value is respected (Req 4.6)."""
+    """Outside prod the input value is respected."""
     dev = get_dev_config()
 
     assert normalize_config(dev).db_deletion_protection is False
@@ -54,14 +54,14 @@ def test_normalization_respects_non_prod_deletion_protection() -> None:
 @pytest.mark.parametrize(
     ("parameter", "value"),
     [
-        ("backend_desired_count", 0),          # < 1 (Req 2.7)
-        ("backend_desired_count", 1.5),        # not an integer (Req 2.7)
+        ("backend_desired_count", 0),          # < 1
+        ("backend_desired_count", 1.5),        # not an integer
         ("frontend_desired_count", -3),
-        ("vpc_cidr", "999.0.0.0/16"),          # invalid octet (Req 1.7)
+        ("vpc_cidr", "999.0.0.0/16"),          # invalid octet
         ("vpc_cidr", "10.0.0.1/16"),           # host bits present
         ("vpc_cidr", "not-a-cidr"),
-        ("egress_mode", "vpn"),                # unsupported mode (Req 1.5)
-        ("health_check_interval_seconds", 0),  # not positive (Req 2.6)
+        ("egress_mode", "vpn"),                # unsupported mode
+        ("health_check_interval_seconds", 0),  # not positive
         ("health_check_unhealthy_threshold", 0),
         ("health_check_path", ""),
     ],
@@ -82,7 +82,7 @@ def test_invalid_parameter_is_rejected_with_identifying_message(
 
 
 def test_nat_egress_requires_at_least_one_gateway() -> None:
-    """``egress_mode=nat`` requires at least one NAT gateway (Reqs 1.5, 12.3)."""
+    """``egress_mode=nat`` requires at least one NAT gateway."""
     dev = get_dev_config()
 
     with pytest.raises(ConfigValidationError) as excinfo:
@@ -105,7 +105,7 @@ def test_nat_egress_requires_at_least_one_gateway() -> None:
 def test_backup_retention_minimum_depends_on_environment(
     env_name: str, retention: int, is_valid: bool
 ) -> None:
-    """Retention >= 7 days in prod and >= 1 elsewhere (Req 4.3)."""
+    """Retention >= 7 days in prod and >= 1 elsewhere."""
     base = get_prod_config() if env_name == "prod" else get_dev_config()
     config = normalize_config(
         dataclasses.replace(base, db_backup_retention_days=retention)
@@ -120,7 +120,7 @@ def test_backup_retention_minimum_depends_on_environment(
 
 
 def test_overlapping_cidrs_between_environments_are_rejected() -> None:
-    """The Environment CIDRs cannot overlap each other (Req 1.7)."""
+    """The Environment CIDRs cannot overlap each other."""
     dev = get_dev_config()
     prod_overlapping = dataclasses.replace(get_prod_config(), vpc_cidr="10.0.128.0/17")
 

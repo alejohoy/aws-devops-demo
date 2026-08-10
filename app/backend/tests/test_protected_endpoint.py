@@ -1,11 +1,5 @@
 """Tests for the Backend_API protected endpoint.
 
-Covers Requirement 5.4 (an invalid or expired token is rejected with an
-authentication error without running the requested operation), 5.5 (Environments
-do not share tokens: a token from another Environment's User Pool is rejected)
-and 2.3 (the validation configuration comes from the environment injected by the
-compute stack).
-
 The User Pool JWKS is simulated with test RSA keys generated inside the test
 itself: the signature verification that is exercised is real, only the download
 of the key document is replaced.
@@ -109,7 +103,7 @@ def executed_operations(monkeypatch) -> list[dict]:
 
 
 def test_valid_token_runs_the_operation(executed_operations) -> None:
-    """An id token signed by the Environment's User Pool is accepted (Req 5.4)."""
+    """An id token signed by the Environment's User Pool is accepted."""
     response = client.get(
         "/api/protected",
         headers={"Authorization": f"Bearer {_token()}"},
@@ -155,7 +149,7 @@ def test_access_token_with_client_id_is_accepted(executed_operations) -> None:
 def test_invalid_token_returns_401_without_running_the_operation(
     executed_operations, case: str, invalid_token: str
 ) -> None:
-    """Every token not valid for this Environment is rejected with 401 (Reqs 5.4, 5.5)."""
+    """Every token not valid for this Environment is rejected with 401."""
     response = client.get(
         "/api/protected",
         headers={"Authorization": f"Bearer {invalid_token}"},
@@ -202,7 +196,7 @@ def test_token_with_symmetric_algorithm_is_rejected(
 def test_without_bearer_credential_returns_401(
     executed_operations, headers: dict[str, str]
 ) -> None:
-    """Without a usable Bearer credential the operation is not run (Req 5.4)."""
+    """Without a usable Bearer credential the operation is not run."""
     response = client.get("/api/protected", headers=headers)
 
     assert response.status_code == 401
@@ -228,7 +222,7 @@ def test_jwks_is_cached_between_requests(_environment_with_cognito) -> None:
 def test_without_cognito_configuration_the_operation_is_not_run(
     monkeypatch, executed_operations
 ) -> None:
-    """Without the identifiers injected by the IaC there is no authorization (Req 2.3)."""
+    """Without the identifiers injected by the IaC there is no authorization."""
     monkeypatch.delenv("COGNITO_USER_POOL_ID", raising=False)
 
     response = client.get(
@@ -240,7 +234,7 @@ def test_without_cognito_configuration_the_operation_is_not_run(
 
 
 def test_cognito_configuration_from_the_environment() -> None:
-    """The issuer and the JWKS derive from the Environment's User Pool and region (Req 2.3)."""
+    """The issuer and the JWKS derive from the Environment's User Pool and region."""
     cognito = load_cognito_config(
         {
             "COGNITO_USER_POOL_ID": USER_POOL_ID,

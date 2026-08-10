@@ -1,5 +1,4 @@
 # Frontend image (Next.js SSR) - multi-stage build with standalone output.
-# Requirement 7.2: the image builds without errors and is runnable on port 3000.
 
 # --- Stage 1: dependencies (cacheable and independent of the source code) ---
 FROM node:22-alpine AS deps

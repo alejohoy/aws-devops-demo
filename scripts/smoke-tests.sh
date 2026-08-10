@@ -6,14 +6,13 @@
 # and before promoting the version to the next Environment. Documented in
 # docs/deployment-strategy.md ("Smoke tests that gate promotion").
 #
-# Checks (Reqs 7.3, 7.4, 3.5, 8.5):
+# Checks:
 #   1. GET https://{domain}/            -> 200 in <= 5 s with SSR content
 #   2. GET https://{domain}/api/status  -> 200 with "database": "connected"
 #   3. GET http://{domain}/             -> 301 towards the HTTPS equivalent
 #
 # Every check runs even when a previous one failed, so a single run reports
-# every broken behaviour. The exit code identifies the first failed check
-# (Reqs 10.2, 10.6):
+# every broken behaviour. The exit code identifies the first failed check:
 #
 #   0  every check passed
 #   1  usage error or missing prerequisite (no check was run)
@@ -39,7 +38,7 @@ readonly EXIT_FRONTEND=2
 readonly EXIT_STATUS=3
 readonly EXIT_REDIRECT=4
 
-# Maximum response time accepted for the SSR home page, in seconds (Req 7.3).
+# Maximum response time accepted for the SSR home page, in seconds.
 readonly MAX_RESPONSE_SECONDS=5
 
 # Ceiling for each request: it must exceed MAX_RESPONSE_SECONDS so that a slow
@@ -48,11 +47,11 @@ readonly CURL_MAX_TIME=15
 
 # Markers rendered on the server by the Frontend home page. They prove the
 # response is server-side rendered content that shows the connectivity status
-# with the Backend_API, not an empty shell or a static placeholder (Reqs 7.3, 3.1).
+# with the Backend_API, not an empty shell or a static placeholder.
 readonly SSR_MARKER='Server-side rendered on this request'
 readonly CONNECTIVITY_MARKER='Backend_API connectivity'
 
-# Successful Backend_API payload: tolerates any spacing in the JSON (Req 7.4).
+# Successful Backend_API payload: tolerates any spacing in the JSON.
 readonly CONNECTED_PATTERN='"database"[[:space:]]*:[[:space:]]*"connected"'
 
 usage() {
@@ -71,7 +70,7 @@ report_fail() {
   printf '[smoke] FAIL  %s\n' "$*" >&2
 }
 
-# Check 1: the SSR home page answers 200 within the time budget (Req 7.3).
+# Check 1: the SSR home page answers 200 within the time budget.
 check_frontend_ssr() {
   local base_url="$1"
   local body metrics http_code elapsed curl_status
@@ -124,7 +123,7 @@ check_frontend_ssr() {
   report_pass "check 1 (SSR home page): ${base_url}/ answered 200 in ${elapsed}s with SSR content"
 }
 
-# Check 2: the Backend_API confirms Database connectivity (Req 7.4).
+# Check 2: the Backend_API confirms Database connectivity.
 check_backend_status() {
   local base_url="$1"
   local body http_code curl_status
@@ -161,7 +160,7 @@ check_backend_status() {
   report_pass "check 2 (Backend_API status): ${base_url}/api/status answered 200 with \"database\": \"connected\""
 }
 
-# Check 3: unencrypted HTTP is redirected to HTTPS (Reqs 3.5, 8.5).
+# Check 3: unencrypted HTTP is redirected to HTTPS.
 check_https_redirect() {
   local domain="$1"
   local metrics http_code redirect_url curl_status

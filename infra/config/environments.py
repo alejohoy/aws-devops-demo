@@ -1,12 +1,12 @@
 """Per-Environment configuration model.
 
-Configuration is the only point of variation between Environments (Req 6.2):
+Configuration is the only point of variation between Environments:
 the same stacks and constructs are instantiated for ``dev`` and ``prod``,
 parameterized solely by an :class:`EnvironmentConfig` instance.
 
 The AWS account and region are read from environment variables
 (``CDK_DEFAULT_ACCOUNT`` / ``CDK_DEFAULT_REGION``) to keep sensitive account
-identifiers out of version control (Req 8.6).
+identifiers out of version control.
 """
 
 import os
@@ -23,43 +23,43 @@ class EnvironmentConfig:
     region: str
     project: str = "awsdemo"
 
-    # Networking (Req 1)
-    vpc_cidr: str                    # non-overlapping across Environments (Req 1.7)
+    # Networking
+    vpc_cidr: str                    # non-overlapping across Environments}
     max_azs: int = 2
-    egress_mode: str = "nat"         # "nat" | "endpoints" (Req 1.5)
-    nat_gateways: int = 1            # (Reqs 12.2, 12.3)
+    egress_mode: str = "nat"         # "nat" | "endpoints"
+    nat_gateways: int = 1            #
 
-    # Backend_API and Frontend (Reqs 2, 3)
-    backend_desired_count: int = 1   # integer >= 1 (Reqs 2.5, 2.7)
+    # Backend_API and Frontend
+    backend_desired_count: int = 1   # integer >= 1
     frontend_desired_count: int = 1
-    task_cpu: int = 256              # minimum Fargate units (Req 12.3)
+    task_cpu: int = 256              # minimum Fargate units
     task_memory: int = 512
-    health_check_path: str = "/api/health"   # (Req 2.6)
+    health_check_path: str = "/api/health"
     health_check_interval_seconds: int = 30
     health_check_unhealthy_threshold: int = 3
 
-    # Database (Req 4)
-    db_instance_class: str = "db.t4g.micro"  # Free Tier in dev (Req 12.1)
-    db_multi_az: bool = False                # (Reqs 4.5, 12.2)
-    db_backup_retention_days: int = 1        # prod >= 7, others >= 1 (Req 4.3)
-    db_deletion_protection: bool = False     # forced to True in prod (Req 4.6)
+    # Database
+    db_instance_class: str = "db.t4g.micro"  # Free Tier in dev
+    db_multi_az: bool = False                
+    db_backup_retention_days: int = 1        # prod >= 7, others >= 1
+    db_deletion_protection: bool = False     # forced to True in prod
 
-    # Authentication (Req 5)
-    token_validity_minutes: int = 60         # (Req 5.6)
+    # Authentication
+    token_validity_minutes: int = 60         
 
-    # Observability (Req 9)
+    # Observability
     log_retention_days: int = 7
-    alarm_evaluation_periods: int = 3        # (Req 9.4)
+    alarm_evaluation_periods: int = 3        
     alb_5xx_threshold: int = 10
-    alert_email: str | None = None           # notification channel (Req 9.5)
+    alert_email: str | None = None           # notification channel
 
-    # Public entry point (Req 3.2)
+    # Public entry point
     domain_name: str | None = None           # e.g. dev.example.com
     hosted_zone_id: str | None = None
 
 
 def _aws_account() -> str:
-    """Read the AWS account from environment variables (not versioned, Req 8.6)."""
+    """Read the AWS account from environment variables (not versioned)."""
     return os.environ.get("AWS_ACCOUNT_ID") or os.environ.get("CDK_DEFAULT_ACCOUNT", "")
 
 
@@ -69,7 +69,7 @@ def _aws_region() -> str:
 
 
 def get_dev_config() -> EnvironmentConfig:
-    """Default configuration of the dev Environment (Reqs 12.1, 12.3)."""
+    """Default configuration of the dev Environment."""
     return EnvironmentConfig(
         env_name="dev",
         account=_aws_account(),
@@ -86,7 +86,7 @@ def get_dev_config() -> EnvironmentConfig:
 
 
 def get_prod_config() -> EnvironmentConfig:
-    """Default configuration of the prod Environment (Reqs 4.3, 4.6, 12.2)."""
+    """Default configuration of the prod Environment."""
     return EnvironmentConfig(
         env_name="prod",
         account=_aws_account(),
@@ -97,13 +97,13 @@ def get_prod_config() -> EnvironmentConfig:
         db_instance_class="db.t4g.small",
         db_multi_az=True,
         db_backup_retention_days=7,
-        db_deletion_protection=True,  # enforced in prod (Req 4.6)
+        db_deletion_protection=True,  # enforced in prod
         log_retention_days=30,
     )
 
 
 def get_environments() -> dict[str, EnvironmentConfig]:
-    """Every supported Environment, indexed by name (Req 6.2)."""
+    """Every supported Environment, indexed by name."""
     dev = get_dev_config()
     prod = get_prod_config()
     return {dev.env_name: dev, prod.env_name: prod}

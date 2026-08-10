@@ -2,7 +2,7 @@
 
 Database credentials never live in the code nor in the service definition: the
 IaC stores the standard RDS JSON secret in Secrets Manager and ECS resolves it
-at runtime into container environment variables (Reqs 2.2, 8.2). This module is
+at runtime into container environment variables. This module is
 the only place that reads those variables and translates them into connection
 parameters.
 
@@ -18,14 +18,13 @@ Supported formats, in order of precedence:
 value) injected by the IaC in deployed Environments. Its presence enables
 strict mode: if the required secret is not accessible or is incomplete at
 startup, an error is logged stating the secret name and the process exits with
-a non-zero exit code (Req 8.3). Without that variable, local development is
+a non-zero exit code. Without that variable, local development is
 assumed and default values are applied.
 
 The compute stack also injects the non-sensitive configuration of the
 Authentication_Service of the same Environment (``COGNITO_USER_POOL_ID``,
 ``COGNITO_CLIENT_ID`` and ``AWS_REGION``), which the Backend_API uses to
-validate the tokens issued by that Environment and only by it
-(Reqs 2.3, 5.4, 5.5).
+validate the tokens issued by that Environment and only by it.
 """
 
 from __future__ import annotations
@@ -76,7 +75,7 @@ DEFAULT_DBNAME = "appdb"
 DEFAULT_CONNECT_TIMEOUT = 3
 DEFAULT_REGION = "us-east-1"
 
-#: Exit code for a failed startup (Req 8.3).
+#: Exit code for a failed startup.
 STARTUP_FAILURE_EXIT_CODE = 1
 
 
@@ -84,7 +83,7 @@ class SecretUnavailableError(RuntimeError):
     """The required secret is not accessible or is incomplete.
 
     The message includes the secret name and the structural reason for the
-    failure, never the value of any of its fields (Req 8.3).
+    failure, never the value of any of its fields.
     """
 
     def __init__(self, secret_name: str, reason: str) -> None:
@@ -100,7 +99,7 @@ class DatabaseConfig:
     """Database connection parameters.
 
     ``password`` is excluded from ``repr`` so that the secret value does not
-    reach the logs through a traceback or a configuration dump (Req 8.3).
+    reach the logs through a traceback or a configuration dump.
     """
 
     host: str
@@ -124,13 +123,12 @@ class DatabaseConfig:
 
 @dataclass(frozen=True)
 class CognitoConfig:
-    """Parameters of the Environment's Authentication_Service (Req 2.3).
+    """Parameters of the Environment's Authentication_Service.
 
     These are non-sensitive values (public identifiers) injected as environment
     variables by the compute stack. The ``issuer`` and ``aud`` derived from them
     are what ties token validation to this Environment's User Pool: a token
-    issued by another Environment's User Pool does not match and is rejected
-    (Reqs 5.4, 5.5).
+    issued by another Environment's User Pool does not match and is rejected.
     """
 
     user_pool_id: str | None = None
@@ -172,7 +170,7 @@ class AppConfig:
     database: DatabaseConfig
     #: Environment's DB secret name; ``None`` in local development.
     db_secret_name: str | None = None
-    #: Identifiers of the Environment's Authentication_Service (Req 2.3).
+    #: Identifiers of the Environment's Authentication_Service.
     cognito: CognitoConfig = field(default_factory=CognitoConfig)
 
     @property
@@ -259,7 +257,7 @@ def load_config(env: Mapping[str, str] | None = None) -> AppConfig:
 
     Raises :class:`SecretUnavailableError` if the Environment declares a secret
     (``DB_SECRET_NAME``) and it is not accessible or has missing fields, or if
-    the secret's JSON document is malformed (Reqs 2.2, 8.3).
+    the secret's JSON document is malformed.
     """
     env = os.environ if env is None else env
     secret_name = (env.get(ENV_DB_SECRET_NAME) or "").strip() or None
@@ -295,7 +293,7 @@ def load_config(env: Mapping[str, str] | None = None) -> AppConfig:
 
 
 def load_config_or_exit(env: Mapping[str, str] | None = None) -> AppConfig:
-    """Loads the configuration at startup or terminates the process (Req 8.3).
+    """Loads the configuration at startup or terminates the process.
 
     When a secret is inaccessible it logs an error with the secret name -- never
     its value -- and raises ``SystemExit`` with a non-zero code, so that ECS

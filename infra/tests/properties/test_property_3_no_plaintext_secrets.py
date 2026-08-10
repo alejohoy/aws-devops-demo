@@ -6,8 +6,6 @@
 # contains the secret value and no stack output (Outputs) exposes credentials.
 """Property 3: absence of plaintext secrets in the templates.
 
-**Validates: Requirements 2.2, 4.4, 8.2**
-
 Generates valid Environment configurations, synthesizes the 6 Environment
 stacks (templates shared with properties 4 and 5 through
 :mod:`tests.properties.synthesized_templates`) and verifies over the resulting
@@ -16,7 +14,7 @@ templates:
 1. **Credentials by ARN**: the Backend_API container definition receives the
    Database credentials exclusively through the ``Secrets`` field, whose
    ``ValueFrom`` is the Secrets Manager secret ARN plus the field name, with no
-   value embedded at all (Reqs 2.2, 8.2). The property is stated over the
+   value embedded at all. The property is stated over the
    *values*, not over the exact set of fields: ``Secrets`` is the single
    injection mechanism for every externalized value, so besides the credentials
    it also carries the non-sensitive per-Environment configuration published in
@@ -25,14 +23,14 @@ templates:
    referenced belong to property 7.
 2. **No credentials in environment variables**: no environment variable of any
    container shares its name with a credential injected by secret, nor carries
-   a credential name, nor resolves the secret content (Reqs 2.2, 8.2).
+   a credential name, nor resolves the secret content.
 3. **No credentials in the outputs**: no output of any of the 6 stacks exposes
-   credentials; the only secret-related output is its ARN (Reqs 4.4, 8.2).
+   credentials; the only secret-related output is its ARN.
 4. **Password never materialized**: the secret declares its generation
    (``GenerateSecretString``) instead of a literal value, and the only dynamic
    reference to the secret content in the whole Environment is the one
    CloudFormation resolves at deployment time for the RDS instance master
-   password (Req 4.4).
+   password.
 
 Point 4 is the only exception in the Environment and it is declared explicitly
 in :data:`SECRET_VALUE_ALLOWED_LOCATIONS`: even there the template contains a
@@ -68,12 +66,12 @@ SECRET_VALUE_MARKER = "{{resolve:secretsmanager:"
 
 #: The only location in the Environment where a reference to the secret content
 #: is admitted: the RDS instance master password, which CloudFormation resolves
-#: at deployment time from Secrets Manager (Req 4.4). Even there the template
+#: at deployment time from Secrets Manager. Even there the template
 #: only contains the reference, never the password.
 SECRET_VALUE_ALLOWED_LOCATIONS = frozenset({(DB_INSTANCE_TYPE, "MasterUserPassword")})
 
 #: Credentials and connection data that the Backend_API receives by secret:
-#: injected variable name -> field of the RDS JSON secret (Req 2.2).
+#: injected variable name -> field of the RDS JSON secret.
 DB_SECRET_FIELDS = {
     "DB_HOST": "host",
     "DB_PORT": "port",
@@ -85,7 +83,7 @@ DB_SECRET_FIELDS = {
 #: Environment variable names that would give away a plaintext credential.
 #: It deliberately does not include "secret": the Backend_API receives the
 #: *name* of the secret (``DB_SECRET_NAME``) so it can identify it during its
-#: fail-fast startup without knowing its value (Req 8.3).
+#: fail-fast startup without knowing its value.
 CREDENTIAL_NAME_PATTERN = re.compile(r"pass(word|wd)?|pwd|credential", re.IGNORECASE)
 
 #: Output names that would give away a credential exposed by the stack.
@@ -177,7 +175,7 @@ def test_property_3_no_plaintext_secrets_in_templates(config: EnvironmentConfig)
     env = synthesize_environment(config)
 
     # ------------------------------------------------------------------
-    # 1. The Backend_API receives the credentials only by ARN (Reqs 2.2, 8.2)
+    # 1. The Backend_API receives the credentials only by ARN
     # ------------------------------------------------------------------
     backend_containers = _containers(env, BACKEND_COMPONENT)
     assert len(backend_containers) == 1
@@ -198,7 +196,7 @@ def test_property_3_no_plaintext_secrets_in_templates(config: EnvironmentConfig)
         _assert_arn_reference(env, injected[variable], field)
 
     # ------------------------------------------------------------------
-    # 2. No environment variable carries credentials (Reqs 2.2, 8.2)
+    # 2. No environment variable carries credentials
     # ------------------------------------------------------------------
     for container in _containers(env):
         for entry in container.get("Environment", []):
@@ -217,7 +215,7 @@ def test_property_3_no_plaintext_secrets_in_templates(config: EnvironmentConfig)
                 )
 
     # ------------------------------------------------------------------
-    # 3. No output exposes credentials (Reqs 4.4, 8.2)
+    # 3. No output exposes credentials
     # ------------------------------------------------------------------
     for domain, name, output in iter_outputs(env):
         assert not OUTPUT_CREDENTIAL_NAME_PATTERN.search(name), (
@@ -230,7 +228,7 @@ def test_property_3_no_plaintext_secrets_in_templates(config: EnvironmentConfig)
             )
 
     # ------------------------------------------------------------------
-    # 4. The password is generated and never materialized (Req 4.4)
+    # 4. The password is generated and never materialized
     # ------------------------------------------------------------------
     secrets = [
         resource for _domain, _logical_id, resource in iter_resources(env, SECRET_TYPE)
@@ -238,7 +236,7 @@ def test_property_3_no_plaintext_secrets_in_templates(config: EnvironmentConfig)
     assert len(secrets) == 1, "the Environment must have a single credentials secret"
     secret_properties = secrets[0]["Properties"]
     assert "GenerateSecretString" in secret_properties, (
-        "the credentials must be generated in Secrets Manager (Req 4.4)"
+        "the credentials must be generated in Secrets Manager"
     )
     assert "SecretString" not in secret_properties, (
         "the template must not declare the secret value"

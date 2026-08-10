@@ -1,6 +1,6 @@
 # Environment teardown
 
-Procedure to completely destroy the Infrastructure of an Environment (`dev` or `prod`), clear the resources that block deletion, deal with the ones that survive `cdk destroy` and verify that nothing keeps generating cost (Reqs 11.4, 12.6).
+Procedure to completely destroy the Infrastructure of an Environment (`dev` or `prod`), clear the resources that block deletion, deal with the ones that survive `cdk destroy` and verify that nothing keeps generating cost.
 
 Everything below is destructive. Read section [2. Before you start](#2-before-you-start) before running the first command, and treat `prod` as production: destroying its Environment deletes the Database instance (leaving only the final snapshot) and every user registered in its Cognito user pool.
 
@@ -8,7 +8,7 @@ Everything below is destructive. Read section [2. Before you start](#2-before-yo
 
 ## 1. What the IaC already decides for you
 
-The removal policies are not uniform: the IaC keeps in `prod` what is useful for an audit or a rollback, and deletes in every other Environment everything that would leave residual cost (Req 12.6). Knowing this table up front explains why the same `cdk destroy` behaves differently in each Environment.
+The removal policies are not uniform: the IaC keeps in `prod` what is useful for an audit or a rollback, and deletes in every other Environment everything that would leave residual cost. Knowing this table up front explains why the same `cdk destroy` behaves differently in each Environment.
 
 | Resource | `dev` | `prod` | Defined in |
 |---|---|---|---|
@@ -18,7 +18,7 @@ The removal policies are not uniform: the IaC keeps in `prod` what is useful for
 | Credentials secret `awsdemo/{env}/database` | Scheduled for deletion (recovery window) | Scheduled for deletion (recovery window) | `infra/stacks/database_stack.py` |
 | Application log groups `/awsdemo/{env}/backend-api` and `/awsdemo/{env}/frontend` | Deleted | **Retained** (`RETAIN`) | `infra/app_constructs/ecs_web_service.py` |
 | Cognito user pool `awsdemo-{env}-users` | Deleted | **Retained** (`RETAIN`) | `infra/stacks/auth_stack.py` |
-| Parameter_Store parameters under `/awsdemo/{env}/` (`backend-api-url`, `cognito-user-pool-id`, `cognito-client-id`, `aws-region`) | Deleted | Deleted | `infra/app_constructs/environment_parameters.py`, created by `infra/stacks/compute_stack.py` |
+| Parameter_Store parameters under `/config/awsdemo/{env}/` (`backend-api-url`, `cognito-user-pool-id`, `cognito-client-id`, `region`) | Deleted | Deleted | `infra/app_constructs/environment_parameters.py`, created by `infra/stacks/compute_stack.py` |
 | VPC, NAT gateways, elastic IPs, ALB, ECS cluster and services, target groups, ACM certificate, Route 53 records, alarms and SNS topic | Deleted | Deleted | `infra/stacks/network_stack.py`, `infra/stacks/compute_stack.py`, `infra/stacks/observability_stack.py` |
 
 The hourly-billed resources (NAT gateways, elastic IPs, ALB, Fargate tasks, RDS instance) are deleted in **both** Environments. What `prod` retains is storage: images, snapshots and logs.
@@ -126,7 +126,7 @@ Then re-run `cdk destroy awsdemo-prod-database`. The change is out-of-band drift
 
 ### 4.2 The `SNAPSHOT` policy and the final backup (`prod`)
 
-`prod` deploys the instance with `removal_policy=SNAPSHOT`, so CloudFormation takes a **final snapshot before deleting it** (Req 4.7). This adds a few minutes to the stack deletion and leaves a manual snapshot in the account, which is what pays for the ability to restore the Environment. Find it with:
+`prod` deploys the instance with `removal_policy=SNAPSHOT`, so CloudFormation takes a **final snapshot before deleting it**. This adds a few minutes to the stack deletion and leaves a manual snapshot in the account, which is what pays for the ability to restore the Environment. Find it with:
 
 ```bash
 aws rds describe-db-snapshots --snapshot-type manual \
@@ -166,7 +166,7 @@ aws secretsmanager delete-secret --secret-id awsdemo/$ENV_NAME/database \
 | Resource | Environment | Residual cost | Why it survives |
 |---|---|---|---|
 | ECR repositories and their images | `prod` | ECR storage (0.10 USD/GB-month; ≈ 1 USD/month for 10 GB) | `RETAIN` for audit and rollback |
-| Final RDS snapshot | `prod` | Snapshot storage (0.095 USD/GB-month above the free allowance) | `removal_policy=SNAPSHOT` (Req 4.7) |
+| Final RDS snapshot | `prod` | Snapshot storage (0.095 USD/GB-month above the free allowance) | `removal_policy=SNAPSHOT` |
 | Manual snapshots taken by the Operator | Both | Same as above | Manual snapshots are never deleted by CloudFormation |
 | Log groups `/awsdemo/prod/*` | `prod` | Storage (0.03 USD/GB-month), decreasing as the 30-day retention expires | `RETAIN` for incident investigation |
 | Cognito user pool `awsdemo-prod-users` | `prod` | None below 10,000 MAU | `RETAIN`: it holds the registered users |
@@ -197,12 +197,12 @@ Run these checks after every stack reaches `DELETE_COMPLETE`. Each one targets a
 | 9 | Log groups | `aws logs describe-log-groups --log-group-name-prefix /awsdemo/$ENV_NAME --query "logGroups[].[logGroupName,storedBytes]" --output table` | Empty in `dev`; the two retained groups in `prod` |
 | 10 | Secret in its recovery window | `aws secretsmanager list-secrets --include-planned-deletion --query "SecretList[?Name=='awsdemo/$ENV_NAME/database'].[Name,DeletedDate]" --output table` | Absent, or present with a `DeletedDate` (scheduled deletion) |
 | 11 | The VPC is gone | `aws ec2 describe-vpcs --filters Name=tag:Environment,Values=$ENV_NAME --query "Vpcs[].VpcId" --output table` | Empty |
-| 12 | No Parameter_Store parameters left under the Environment's prefix | `aws ssm get-parameters-by-path --path /awsdemo/$ENV_NAME/ --recursive --query "Parameters[].[Name,Type,LastModifiedDate]" --output table` | Empty: the four parameters go with the `compute` stack, so anything still listed was created by hand |
+| 12 | No Parameter_Store parameters left under the Environment's prefix | `aws ssm get-parameters-by-path --path /config/awsdemo/$ENV_NAME/ --recursive --query "Parameters[].[Name,Type,LastModifiedDate]" --output table` | Empty: the four parameters go with the `compute` stack, so anything still listed was created by hand |
 | 13 | Catch-all by tag | `aws resourcegroupstaggingapi get-resources --tag-filters Key=Environment,Values=$ENV_NAME --query "ResourceTagMappingList[].ResourceARN" --output table` | Only the resources retained on purpose (section 5) |
 
 Check 12 is not about cost: parameters in the **Standard tier are free**, with no charge for storage or for the API calls the tasks made. It is about leaving the configuration of a decommissioned Environment behind — endpoints, user pool and app client IDs that no longer exist, and that a later redeploy would happily read as if they were current. It is also the one check the catch-all cannot replace: a parameter created by hand carries none of the IaC tags, so it never appears in check 13. Delete whatever it lists (section 7). The CDK bootstrap parameter lives under `/cdk-bootstrap/`, outside the Environment's prefix, so it is correctly out of scope here.
 
-Check 13 is the one that catches anything the previous twelve miss: every resource created by the IaC carries `Project`, `Environment` and `ManagedBy` (Req 8.7), so whatever appears there and is not in the section 5 table was left behind.
+Check 13 is the one that catches anything the previous twelve miss: every resource created by the IaC carries `Project`, `Environment` and `ManagedBy`, so whatever appears there and is not in the section 5 table was left behind.
 
 Two extra checks worth running when the account is shared:
 
@@ -236,7 +236,8 @@ aws secretsmanager delete-secret --secret-id awsdemo/prod/database \
 
 # Parameters left under the Environment's prefix by check 12 (created by hand,
 # so cdk destroy left them behind). Deletion is immediate, with no recovery.
-aws ssm delete-parameters --names /awsdemo/prod/backend-api-url /awsdemo/prod/aws-region
+aws ssm delete-parameters \
+  --names /config/awsdemo/prod/backend-api-url /config/awsdemo/prod/region
 ```
 
 The **Route 53 hosted zone** is not managed by the IaC. The alias records for the Environment's domain are deleted with the `compute` stack, but the zone itself keeps costing 0.50 USD/month until you delete it in Route 53 (only if no other Environment or service depends on it).

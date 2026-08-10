@@ -13,8 +13,6 @@
 # marker and no value read from the lookup context).
 """Property 7: Parameter_Store isolation and absence of synth-time lookups.
 
-**Validates: Requirements 2.3, 3.3, 8.2, 13.1, 13.2, 13.3, 13.4, 13.5**
-
 Consumes the same strategy and the same memoized synthesis as properties 3, 4
 and 5 (:mod:`tests.properties.synthesized_templates`), so each generated
 Environment configuration is synthesized only once for the four template
@@ -25,24 +23,24 @@ whatever the source of a ``Secrets`` entry. This property is the complement: it
 constrains *which* references are admissible and how far the permission to read
 them reaches. Four invariants are checked over the 6 stacks of the Environment:
 
-1. **References resolve inside the Environment** (Reqs 2.3, 3.3, 8.2, 13.3):
+1. **References resolve inside the Environment**:
    every ``Secrets[].ValueFrom`` entry of the Backend_API and Frontend container
    definitions resolves to a Parameter_Store parameter created by the stacks of
    that same Environment, or to a Secrets_Manager secret of that same
    Environment. An entry that resolves to something else — a hardcoded ARN, a
    value, a reference to a resource outside the Environment — fails.
-2. **Every parameter is plain and lives under the Environment prefix**
-   (Reqs 13.1, 13.2): every ``AWS::SSM::Parameter`` has ``Type: String`` (never
+2. **Every parameter is plain and lives under the Environment prefix**:
+   every ``AWS::SSM::Parameter`` has ``Type: String`` (never
    ``SecureString``: this path carries non-sensitive configuration only and
    secrets stay in Secrets_Manager) and a name starting with
    ``/{project}/{environment}/``, with no parameter under another Environment's
    prefix.
-3. **Read permission is bounded by the prefix** (Reqs 8.1, 13.5): every IAM
+3. **Read permission is bounded by the prefix**: every IAM
    statement granting an ``ssm:GetParameter*`` action — the statement of the task
    role and the ones CDK derives from each ``secrets`` entry for the execution
    role — restricts its resources to ARNs under that same prefix, so no identity
    of the Environment can read another Environment's configuration.
-4. **No value is read at synthesis time** (Req 13.4): no template contains a
+4. **No value is read at synthesis time**: no template contains a
    ``{{resolve:ssm:`` marker, no template parameter reads an Environment value
    from Parameter_Store at deployment time, and no value carries the placeholder
    CDK writes when a context lookup runs with no credentials. Because the test
@@ -65,7 +63,10 @@ from collections.abc import Iterator, Mapping
 
 from hypothesis import given, settings
 
-from app_constructs.environment_parameters import PARAMETER_KEYS
+from app_constructs.environment_parameters import (
+    PARAMETER_KEYS,
+    environment_path_prefix,
+)
 from config.environments import EnvironmentConfig
 from stacks.compute_stack import BACKEND_COMPONENT, FRONTEND_COMPONENT
 from tests.properties.synthesized_templates import (
@@ -89,7 +90,7 @@ SECRET_ATTACHMENT_TYPE = "AWS::SecretsManager::SecretTargetAttachment"
 #: non-Parameter_Store references in ``Secrets[].ValueFrom``.
 SECRET_ARN_REF_TYPES = frozenset({SECRET_TYPE, SECRET_ATTACHMENT_TYPE})
 
-#: The only parameter type the Environment may create (Req 13.2). A
+#: The only parameter type the Environment may create. A
 #: ``SecureString`` here would mean a secret left Secrets_Manager.
 PLAIN_PARAMETER_TYPE = "String"
 
@@ -105,7 +106,7 @@ SYNTH_TIME_LOOKUP_MARKER = "{{resolve:ssm:"
 
 #: Placeholder CDK writes into a template when a **context lookup** runs with no
 #: AWS credentials (``ssm.StringParameter.value_from_lookup``). Finding it means
-#: a value was read from the lookup context (Req 13.4).
+#: a value was read from the lookup context.
 LOOKUP_CONTEXT_VALUE_MARKER = "dummy-value-for-"
 
 #: Template parameter type that reads a Parameter_Store value at deployment time
@@ -118,8 +119,8 @@ LOOKUP_TEMPLATE_PARAMETER_TYPE = "AWS::SSM::Parameter::Value"
 #: outside ``/{project}/{environment}/``.
 BOOTSTRAP_PARAMETER_PATH_PREFIX = "/cdk-bootstrap/"
 
-#: Container environment variables each component receives from Parameter_Store
-#: (Reqs 2.3, 3.3). The Frontend consumes the four documented keys; the
+#: Container environment variables each component receives from Parameter_Store.
+#: The Frontend consumes the four documented keys; the
 #: Backend_API is the origin of ``BACKEND_API_URL``, so it does not consume it.
 FRONTEND_PARAMETER_VARIABLES = frozenset(PARAMETER_KEYS)
 BACKEND_PARAMETER_VARIABLES = FRONTEND_PARAMETER_VARIABLES - {"BACKEND_API_URL"}
@@ -130,12 +131,12 @@ UNRESOLVED_PREFIX = "<unresolved:"
 
 
 def _path_prefix(config: EnvironmentConfig, env_name: str | None = None) -> str:
-    """Parameter_Store path prefix of an Environment of the project (Req 13.1)."""
-    return f"/{config.project}/{env_name or config.env_name}/"
+    """Parameter_Store path prefix of an Environment of the project."""
+    return environment_path_prefix(config.project, env_name or config.env_name)
 
 
 def _foreign_path_prefixes(config: EnvironmentConfig) -> tuple[str, ...]:
-    """Prefixes of the other Environments the strategy can generate (Req 13.5)."""
+    """Prefixes of the other Environments the strategy can generate."""
     return tuple(
         _path_prefix(config, env_name)
         for env_name in ENV_NAMES
@@ -320,7 +321,6 @@ def test_property_7_parameter_store_isolation_and_no_synth_time_lookups(
 
     # ------------------------------------------------------------------
     # 1. Every parameter is plain String and under the Environment prefix
-    #    (Reqs 13.1, 13.2, 13.5)
     # ------------------------------------------------------------------
     created_names: set[str] = set()
     for domain, logical_id, resource in iter_resources(env, PARAMETER_TYPE):
@@ -348,7 +348,7 @@ def test_property_7_parameter_store_isolation_and_no_synth_time_lookups(
         created_names.add(name)
 
     # Anti-vacuity: the documented keys of the Environment do exist, so the
-    # invariants above are stated over real parameters (Req 13.1).
+    # invariants above are stated over real parameters.
     expected_names = {f"{prefix}{key}" for key in PARAMETER_KEYS.values()}
     missing_names = sorted(expected_names - created_names)
     assert not missing_names, (
@@ -358,7 +358,6 @@ def test_property_7_parameter_store_isolation_and_no_synth_time_lookups(
 
     # ------------------------------------------------------------------
     # 2. Every container reference resolves inside the Environment
-    #    (Reqs 2.3, 3.3, 8.2, 13.3)
     # ------------------------------------------------------------------
     referenced: dict[str, set[str]] = {
         BACKEND_COMPONENT: set(),
@@ -382,7 +381,7 @@ def test_property_7_parameter_store_isolation_and_no_synth_time_lookups(
         if parameter_references:
             # A Parameter_Store reference: exactly one parameter of this same
             # stack, resolved to its ARN, and its path under the Environment
-            # prefix (Reqs 13.3, 13.5).
+            # prefix.
             assert len(parameter_references) == 1, (
                 f"{location} references several parameters: {parameter_references}"
             )
@@ -399,8 +398,7 @@ def test_property_7_parameter_store_isolation_and_no_synth_time_lookups(
 
         # Not a parameter: the only other admissible source is a
         # Secrets_Manager secret of this same Environment, referenced directly
-        # or imported from the export of another stack of the Environment
-        # (Reqs 2.2, 8.2).
+        # or imported from the export of another stack of the Environment.
         sources = [
             reference
             for reference in references
@@ -413,7 +411,7 @@ def test_property_7_parameter_store_isolation_and_no_synth_time_lookups(
         )
 
     # Anti-vacuity: each component consumes the keys it is documented to receive
-    # from Parameter_Store (Reqs 2.3, 3.3).
+    # from Parameter_Store.
     for component, expected_variables in (
         (BACKEND_COMPONENT, BACKEND_PARAMETER_VARIABLES),
         (FRONTEND_COMPONENT, FRONTEND_PARAMETER_VARIABLES),
@@ -426,7 +424,6 @@ def test_property_7_parameter_store_isolation_and_no_synth_time_lookups(
 
     # ------------------------------------------------------------------
     # 3. Read permission never reaches beyond the Environment prefix
-    #    (Reqs 8.1, 13.5)
     # ------------------------------------------------------------------
     read_statements = 0
     for domain, logical_id, statement in _iter_parameter_read_statements(env):
@@ -462,7 +459,7 @@ def test_property_7_parameter_store_isolation_and_no_synth_time_lookups(
     )
 
     # ------------------------------------------------------------------
-    # 4. No value is read from Parameter_Store at synthesis time (Req 13.4)
+    # 4. No value is read from Parameter_Store at synthesis time
     # ------------------------------------------------------------------
     for domain in STACK_DOMAINS:
         template = env.templates[domain]

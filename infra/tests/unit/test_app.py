@@ -4,14 +4,14 @@ They verify the IaC entry point:
 
 - the 6 stacks per Environment are instantiated with the
   ``{project}-{environment}-{domain}`` naming convention, in independent
-  CloudFormation stacks per Environment (Reqs 6.2, 6.4, 6.8);
+  CloudFormation stacks per Environment;
 - the dependencies between stacks are resolved by passing construct objects, so
   that the assembly declares the deployment order
-  ``network`` → ``database`` → ``compute`` → ``observability`` (Req 6.3);
+  ``network`` → ``database`` → ``compute`` → ``observability``;
 - the ``Project``, ``Environment`` and ``ManagedBy`` tags are propagated to the
-  resources of every Environment (Req 8.7);
+  resources of every Environment;
 - the configuration is validated before instantiating any stack: an invalid
-  configuration aborts the synthesis without creating stacks (Reqs 1.7, 4.3).
+  configuration aborts the synthesis without creating stacks.
 """
 
 import dataclasses
@@ -24,7 +24,7 @@ import app as cdk_app
 from config.environments import get_dev_config, get_prod_config
 from config.validation import ConfigValidationError
 
-#: Expected stack domains of each Environment (Req 6.8).
+#: Expected stack domains of each Environment.
 EXPECTED_DOMAINS = (
     "network",
     "repository",
@@ -34,7 +34,7 @@ EXPECTED_DOMAINS = (
     "observability",
 )
 
-#: Environments supported by the code base (Req 6.2).
+#: Environments supported by the code base.
 EXPECTED_ENVIRONMENTS = ("dev", "prod")
 
 
@@ -105,7 +105,7 @@ def test_stack_dependencies_define_the_deployment_order(assembly) -> None:
 
 @pytest.mark.parametrize("env_name", EXPECTED_ENVIRONMENTS)
 def test_global_resource_tagging(built_app: App, env_name: str) -> None:
-    """Taggable resources carry Project, Environment and ManagedBy (Req 8.7)."""
+    """Taggable resources carry Project, Environment and ManagedBy."""
     stacks = _stacks_by_name(built_app)
     project = get_dev_config().project
     template = Template.from_stack(stacks[f"{project}-{env_name}-network"])
@@ -121,7 +121,7 @@ def test_global_resource_tagging(built_app: App, env_name: str) -> None:
 
 
 def test_image_tag_comes_from_the_context(tmp_path) -> None:
-    """The CI_CD_Pipeline image tag arrives through CDK context (Req 7.7)."""
+    """The CI_CD_Pipeline image tag arrives through CDK context."""
     commit_sha = "a1b2c3d"
     app = App(
         outdir=str(tmp_path),

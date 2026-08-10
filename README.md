@@ -119,14 +119,16 @@ Database credentials are **not a parameter**: RDS generates them and stores them
 
 ### Runtime configuration in Parameter Store
 
-The non-sensitive values the containers consume are not fixed inside the synthesized templates. The compute stack publishes each of them as a **plain `String` Parameter Store parameter** under the path convention `/{project}/{environment}/{key}` (for example `/awsdemo/dev/backend-api-url`) and the task definitions reference them **by ARN**. That prefix is the isolation unit: an Environment's task role can only read parameters under its own `/{project}/{environment}/*` path, so dev never reads prod configuration.
+The non-sensitive values the containers consume are not fixed inside the synthesized templates. The compute stack publishes each of them as a **plain `String` Parameter Store parameter** under the path convention `/config/{project}/{environment}/{key}` (for example `/config/awsdemo/dev/backend-api-url`) and the task definitions reference them **by ARN**. That prefix is the isolation unit: an Environment's task role can only read parameters under its own `/config/{project}/{environment}/*` path, so dev never reads prod configuration.
+
+The leading `config` segment is required rather than decorative. AWS reserves parameter names beginning with `aws` or `ssm` (case-insensitive) and applies the check to the whole name once the leading slash is dropped, so `/awsdemo/...` is refused by `PutParameter` with `No access to reserved parameter name`. The namespace keeps the path valid while leaving the project name (`awsdemo`) unchanged in stack names, ECR repositories, log groups and alarms.
 
 | Parameter | Consumed by | Injected as | Source of the initial value |
 |---|---|---|---|
-| `/{project}/{environment}/backend-api-url` | Frontend | `BACKEND_API_URL` | Public entry point of the Environment (`domain_name` over HTTPS, or the load balancer DNS name when no domain is configured) |
-| `/{project}/{environment}/cognito-user-pool-id` | Backend_API, Frontend | `COGNITO_USER_POOL_ID` | User Pool of the Environment's `auth` stack |
-| `/{project}/{environment}/cognito-client-id` | Backend_API, Frontend | `COGNITO_CLIENT_ID` | App Client of the Environment's `auth` stack |
-| `/{project}/{environment}/aws-region` | Backend_API, Frontend | `AWS_REGION` | `EnvironmentConfig.region` |
+| `/config/{project}/{environment}/backend-api-url` | Frontend | `BACKEND_API_URL` | Public entry point of the Environment (`domain_name` over HTTPS, or the load balancer DNS name when no domain is configured) |
+| `/config/{project}/{environment}/cognito-user-pool-id` | Backend_API, Frontend | `COGNITO_USER_POOL_ID` | User Pool of the Environment's `auth` stack |
+| `/config/{project}/{environment}/cognito-client-id` | Backend_API, Frontend | `COGNITO_CLIENT_ID` | App Client of the Environment's `auth` stack |
+| `/config/{project}/{environment}/region` | Backend_API, Frontend | `AWS_REGION` | `EnvironmentConfig.region` |
 
 The ECS agent resolves those references **when the task starts** and hands the values to the container as ordinary environment variables. The Sample_Application therefore reads plain environment variables and makes no AWS API call to fetch them, and `cdk synth` reads no parameter value, so synthesis still needs no AWS credentials.
 

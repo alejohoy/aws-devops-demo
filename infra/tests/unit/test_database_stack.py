@@ -3,12 +3,12 @@
 They synthesize ``DatabaseStack`` for the dev and prod Environments and verify
 the resulting declarative configuration with ``aws_cdk.assertions``:
 
-- encryption at rest always enabled, whatever the Environment (Req 4.2);
+- encryption at rest always enabled, whatever the Environment;
 - daily automated backups with the retention parameterized per Environment,
-  with >= 7 days in prod and >= 1 day elsewhere (Req 4.3);
-- instance size and Multi-AZ taken from the IaC parameters (Req 4.5);
-- deletion protection enabled in prod and configurable outside prod (Req 4.6);
-- removal policy with a final backup (``Snapshot``) in prod (Req 4.7).
+  with >= 7 days in prod and >= 1 day elsewhere;
+- instance size and Multi-AZ taken from the IaC parameters;
+- deletion protection enabled in prod and configurable outside prod;
+- removal policy with a final backup (``Snapshot``) in prod.
 """
 
 import dataclasses
@@ -62,20 +62,20 @@ def _properties(template: Template) -> dict:
 
 
 # ----------------------------------------------------------------------
-# Req 4.2: encryption at rest
+# encryption at rest
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("env_name", ["dev", "prod"])
 def test_storage_is_encrypted_at_rest(
     env_name: str, dev_template: Template, prod_template: Template
 ) -> None:
-    """Encryption at rest is enabled in every Environment (Req 4.2)."""
+    """Encryption at rest is enabled in every Environment."""
     template = dev_template if env_name == "dev" else prod_template
 
     assert _properties(template)["StorageEncrypted"] is True
 
 
 def test_encryption_is_not_configurable_per_environment() -> None:
-    """Encryption does not depend on the Environment configuration (Req 4.2)."""
+    """Encryption does not depend on the Environment configuration."""
     # A non-prod Environment with the most austere configuration is still encrypted.
     config = dataclasses.replace(
         get_dev_config(), db_multi_az=False, db_backup_retention_days=1
@@ -87,7 +87,7 @@ def test_encryption_is_not_configurable_per_environment() -> None:
 
 
 # ----------------------------------------------------------------------
-# Req 4.3: daily automated backups with retention per Environment
+# daily automated backups with retention per Environment
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("env_name", "expected_retention"), [("dev", 1), ("prod", 7)]
@@ -98,7 +98,7 @@ def test_backup_retention_comes_from_environment_configuration(
     dev_template: Template,
     prod_template: Template,
 ) -> None:
-    """The backup retention is the one declared per Environment (Req 4.3)."""
+    """The backup retention is the one declared per Environment."""
     template = dev_template if env_name == "dev" else prod_template
     config = get_dev_config() if env_name == "dev" else get_prod_config()
 
@@ -111,7 +111,7 @@ def test_backup_retention_comes_from_environment_configuration(
 
 
 def test_custom_backup_retention_is_reflected_in_the_template() -> None:
-    """Changing the retention in the configuration changes the template (Req 4.3)."""
+    """Changing the retention in the configuration changes the template."""
     config = dataclasses.replace(get_dev_config(), db_backup_retention_days=14)
 
     assert _properties(_synth(config))["BackupRetentionPeriod"] == 14
@@ -120,14 +120,14 @@ def test_custom_backup_retention_is_reflected_in_the_template() -> None:
 def test_production_backups_survive_instance_deletion(
     dev_template: Template, prod_template: Template
 ) -> None:
-    """In prod automated backups are not deleted with the instance (Req 4.3)."""
+    """In prod automated backups are not deleted with the instance."""
     assert _properties(prod_template)["DeleteAutomatedBackups"] is False
-    # Outside prod no residual backup cost is left behind (Req 12.6).
+    # Outside prod no residual backup cost is left behind.
     assert _properties(dev_template)["DeleteAutomatedBackups"] is True
 
 
 # ----------------------------------------------------------------------
-# Req 4.5: parameterized instance size and Multi-AZ
+# parameterized instance size and Multi-AZ
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize(("env_name", "expected_multi_az"), [("dev", False), ("prod", True)])
 def test_multi_az_comes_from_environment_configuration(
@@ -136,7 +136,7 @@ def test_multi_az_comes_from_environment_configuration(
     dev_template: Template,
     prod_template: Template,
 ) -> None:
-    """Multi-AZ high availability is an IaC parameter (Req 4.5)."""
+    """Multi-AZ high availability is an IaC parameter."""
     template = dev_template if env_name == "dev" else prod_template
     config = get_dev_config() if env_name == "dev" else get_prod_config()
 
@@ -148,7 +148,7 @@ def test_multi_az_comes_from_environment_configuration(
 def test_instance_class_comes_from_environment_configuration(
     env_name: str, dev_template: Template, prod_template: Template
 ) -> None:
-    """The instance size is taken from the Environment configuration (Req 4.5)."""
+    """The instance size is taken from the Environment configuration."""
     template = dev_template if env_name == "dev" else prod_template
     config = get_dev_config() if env_name == "dev" else get_prod_config()
 
@@ -160,7 +160,7 @@ def test_instance_class_comes_from_environment_configuration(
 
 
 def test_multi_az_can_be_enabled_outside_production() -> None:
-    """Multi-AZ is configurable in any Environment, not only in prod (Req 4.5)."""
+    """Multi-AZ is configurable in any Environment, not only in prod."""
     config = dataclasses.replace(
         get_dev_config(), db_multi_az=True, db_instance_class="db.t4g.small"
     )
@@ -172,15 +172,15 @@ def test_multi_az_can_be_enabled_outside_production() -> None:
 
 
 # ----------------------------------------------------------------------
-# Req 4.6: deletion protection
+# deletion protection
 # ----------------------------------------------------------------------
 def test_production_enables_deletion_protection(prod_template: Template) -> None:
-    """prod enables deletion protection (Req 4.6)."""
+    """prod enables deletion protection."""
     assert _properties(prod_template)["DeletionProtection"] is True
 
 
 def test_production_deletion_protection_cannot_be_disabled_by_configuration() -> None:
-    """Even if the configuration disables it, prod forces it to True (Req 4.6)."""
+    """Even if the configuration disables it, prod forces it to True."""
     config = dataclasses.replace(get_prod_config(), db_deletion_protection=False)
 
     assert _properties(_synth(config))["DeletionProtection"] is True
@@ -190,7 +190,7 @@ def test_production_deletion_protection_cannot_be_disabled_by_configuration() ->
 def test_deletion_protection_is_configurable_outside_production(
     deletion_protection: bool,
 ) -> None:
-    """Outside prod the protection is decided by the IaC parameter (Req 4.6)."""
+    """Outside prod the protection is decided by the IaC parameter."""
     config = dataclasses.replace(
         get_dev_config(), db_deletion_protection=deletion_protection
     )
@@ -199,12 +199,12 @@ def test_deletion_protection_is_configurable_outside_production(
 
 
 # ----------------------------------------------------------------------
-# Req 4.7: final backup when destroying production
+# final backup when destroying production
 # ----------------------------------------------------------------------
 def test_production_removal_policy_takes_a_final_snapshot(
     prod_template: Template,
 ) -> None:
-    """Destroying prod produces a final backup before deleting (Req 4.7)."""
+    """Destroying prod produces a final backup before deleting (final backup)."""
     instance = _db_instance(prod_template)
 
     assert instance["DeletionPolicy"] == "Snapshot"
@@ -214,7 +214,7 @@ def test_production_removal_policy_takes_a_final_snapshot(
 def test_non_production_removal_policy_destroys_the_instance(
     dev_template: Template,
 ) -> None:
-    """Outside prod the instance is deleted with no residual cost (Req 12.6)."""
+    """Outside prod the instance is deleted with no residual cost (final backup)."""
     instance = _db_instance(dev_template)
 
     assert instance["DeletionPolicy"] == "Delete"

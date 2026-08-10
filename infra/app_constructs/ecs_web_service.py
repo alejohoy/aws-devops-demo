@@ -1,29 +1,29 @@
-"""Reusable ECS Fargate web service construct (Req 6.3).
+"""Reusable ECS Fargate web service construct.
 
 Encapsulates the pattern shared by the Frontend and the Backend_API, so the
 compute stack instantiates the same construct twice, varying only its
 parameters:
 
 - Fargate task definition with CPU and memory parameterized per Environment
-  (Req 12.3) and a single application container.
-- ECS service with a parameterized ``desired_count`` (Req 2.5), rolling update
+   and a single application container.
+- ECS service with a parameterized ``desired_count``, rolling update
   (``min_healthy_percent=100``, ``max_healthy_percent=200``) and a deployment
-  circuit breaker with automatic rollback (Reqs 10.4, 10.5).
+  circuit breaker with automatic rollback.
 - Target group with a parameterized health check (path, interval and
   consecutive failure threshold): ECS automatically replaces tasks that exceed
-  the threshold until the configured count is restored (Reqs 2.4, 2.6).
+  the threshold until the configured count is restored.
 - Dedicated log group ``/{project}/{environment}/{component}`` with a
-  parameterized retention, fed by the ``awslogs`` driver (Reqs 9.1, 9.6).
-- Dedicated, least-privilege IAM task role per component and Environment (Req 8.1).
+  parameterized retention, fed by the ``awslogs`` driver.
+- Dedicated, least-privilege IAM task role per component and Environment.
 - A single injection mechanism for all externalized configuration: the container
   definition's ``secrets`` field, which carries **references by ARN and never
-  values** (Reqs 2.2, 2.3, 3.3, 8.2, 13.3). It accepts both sources
+  values**. It accepts both sources
   interchangeably:
 
   - ``ecs.Secret.from_secrets_manager(secret, field)`` for the sensitive values
-    of the Environment (Database credentials) held in Secrets_Manager (Req 4.4).
+    of the Environment (Database credentials) held in Secrets_Manager.
   - ``ecs.Secret.from_ssm_parameter(parameter)`` for the non-sensitive
-    per-Environment values published in Parameter_Store (Reqs 13.1, 13.3).
+    per-Environment values published in Parameter_Store.
 
   In both cases the synthesized template holds only the ARN (the entry lands in
   the container definition's ``Secrets[].ValueFrom``); the ECS agent resolves
@@ -31,15 +31,14 @@ parameters:
   environment variable. The container cannot tell the two sources apart, so the
   Sample_Application code is unchanged: it keeps reading plain environment
   variables and issues no Secrets_Manager or Parameter_Store API call, and
-  therefore needs no AWS SDK dependency (Req 13.7). If a referenced parameter
+  therefore needs no AWS SDK dependency. If a referenced parameter
   or secret is missing or unreadable, the ECS agent fails the task start and
-  records the reason in the service events without exposing the value
-  (Req 13.8).
+  records the reason in the service events without exposing the value.
 - The ``environment`` field is reserved for the structural values that stay
   literal in the template (the Environment name, the listening port, the *name*
   of the secret used by the fail-fast startup): everything that is configuration
   an Operator may want to change without an IaC deployment travels through
-  ``secrets`` instead (Reqs 13.3, 13.6).
+  ``secrets`` instead.
 
 The construct does not create the cluster, the load balancer or the listener
 rules: it receives the cluster and exposes ``service`` and ``target_group`` as
@@ -58,7 +57,7 @@ from constructs import Construct
 
 from config.environments import EnvironmentConfig
 
-#: Percentages of the native ECS rolling update (Req 10.4): healthy capacity is
+#: Percentages of the native ECS rolling update: healthy capacity is
 #: never withdrawn before the new version is available.
 MIN_HEALTHY_PERCENT = 100
 MAX_HEALTHY_PERCENT = 200
@@ -70,7 +69,7 @@ HEALTHY_THRESHOLD_COUNT = 2
 HEALTH_CHECK_GRACE_PERIOD = Duration.seconds(60)
 
 #: Wait before terminating a task removed from the target group; bounds the
-#: duration of the rolling update and of the circuit breaker rollback (Req 10.5).
+#: duration of the rolling update and of the circuit breaker rollback.
 DEREGISTRATION_DELAY = Duration.seconds(30)
 
 #: Maximum health check response time, in seconds. The load balancer requires
@@ -109,7 +108,7 @@ _LOG_RETENTIONS: dict[int, logs.RetentionDays] = {
 def resolve_log_retention(days: int) -> logs.RetentionDays:
     """Map a retention in days to the nearest supported constant, rounding up.
 
-    The configuration expresses retention in days (Req 9.6); CloudWatch Logs
+    The configuration expresses retention in days; CloudWatch Logs
     only accepts a discrete set of values, so the first value that loses no
     information relative to the request is selected.
     """
@@ -124,8 +123,8 @@ class EcsWebService(Construct):
 
     Configuration is injected through two disjoint keyword arguments:
 
-    - ``secrets``: the single mechanism for all externalized configuration
-      (Reqs 8.2, 13.3). Every entry is an ``ecs.Secret`` built either with
+    - ``secrets``: the single mechanism for all externalized configuration.
+      Every entry is an ``ecs.Secret`` built either with
       ``from_secrets_manager`` (Secrets_Manager) or with ``from_ssm_parameter``
       (Parameter_Store); both end up in the container definition's ``Secrets``
       field as an ARN reference and are resolved by the ECS agent at task start.
@@ -137,7 +136,7 @@ class EcsWebService(Construct):
 
     A key may appear in only one of the two: ECS rejects a container definition
     that declares the same variable name twice, so the collision is reported at
-    synthesis time (Req 6.9).
+    synthesis time.
 
     Public attributes consumed by the compute and observability stacks:
 
@@ -188,7 +187,7 @@ class EcsWebService(Construct):
             "TaskDefinition",
             family=prefix,
             # CPU and memory parameterized per Environment: dev uses the
-            # minimum Fargate values to keep cost down (Req 12.3).
+            # minimum Fargate values to keep cost down).
             cpu=config.task_cpu,
             memory_limit_mib=config.task_memory,
             task_role=self.task_role,
@@ -201,8 +200,7 @@ class EcsWebService(Construct):
             image=image,
             # Reserved for the structural values that stay literal in the
             # template; per-Environment configuration goes through ``secrets``
-            # so an Operator can change it without an IaC deployment
-            # (Reqs 13.3, 13.6).
+            # so an Operator can change it without an IaC deployment.
             environment=self.environment,
             # Single injection mechanism for all externalized configuration,
             # from either source (Secrets_Manager for the sensitive values,
@@ -210,12 +208,11 @@ class EcsWebService(Construct):
             # the template: the ECS agent resolves each value when the task
             # starts and exposes it to the container as a plain environment
             # variable, so the Sample_Application makes no AWS API call
-            # (Reqs 2.2, 4.4, 8.2, 13.3, 13.7).
             # Adding the entries here is also what grants the read permission:
             # CDK calls ``grant_read`` on every ``ecs.Secret`` against the
             # execution role of this task definition, scoped to the exact
             # referenced ARN, which is what lets the ECS agent resolve the
-            # values at task start (Reqs 8.1, 8.2, 13.3). No explicit grant is
+            # values at task start  . No explicit grant is
             # issued here: it would only duplicate that statement.
             secrets=self.secrets,
             logging=ecs.LogDrivers.aws_logs(
@@ -236,18 +233,17 @@ class EcsWebService(Construct):
             service_name=prefix,
             cluster=cluster,
             task_definition=self.task_definition,
-            # Instance count parameterized per Environment (Req 2.5).
+            # Instance count parameterized per Environment.
             desired_count=desired_count,
             # Tasks without public IPs, in the private application subnets
-            # (Reqs 1.3, 1.5).
             assign_public_ip=False,
             vpc_subnets=vpc_subnets,
             security_groups=[security_group],
-            # Rolling update with no loss of healthy capacity (Req 10.4).
+            # Rolling update with no loss of healthy capacity.
             min_healthy_percent=MIN_HEALTHY_PERCENT,
             max_healthy_percent=MAX_HEALTHY_PERCENT,
             # If the new version fails its health checks, ECS stops the
-            # deployment and restores the previous version (Req 10.5).
+            # deployment and restores the previous version.
             circuit_breaker=ecs.DeploymentCircuitBreaker(rollback=True),
             health_check_grace_period=HEALTH_CHECK_GRACE_PERIOD,
             enable_ecs_managed_tags=True,
@@ -256,7 +252,7 @@ class EcsWebService(Construct):
 
         self.target_group = self._create_target_group(cluster.vpc, prefix)
         # Registering the service in the target group makes the replacement of
-        # unhealthy tasks automatic, with no manual intervention (Req 2.4).
+        # unhealthy tasks automatic, with no manual intervention.
         self.service.attach_to_application_target_group(self.target_group)
 
     # ------------------------------------------------------------------
@@ -269,7 +265,7 @@ class EcsWebService(Construct):
         namespace, so a name present in both is ambiguous and ECS rejects the
         task definition. Reporting it during synthesis keeps the split explicit:
         each externalized value lives in ``secrets`` only, and each structural
-        value in ``environment`` only (Reqs 6.9, 13.3).
+        value in ``environment`` only.
         """
         duplicates = sorted(self.environment.keys() & self.secrets.keys())
         if duplicates:
@@ -285,10 +281,10 @@ class EcsWebService(Construct):
     # Observability
     # ------------------------------------------------------------------
     def _create_log_group(self) -> logs.LogGroup:
-        """Create the component's dedicated log group (Reqs 9.1, 9.6)."""
+        """Create the component's dedicated log group."""
         # In prod the logs are kept after the stack is destroyed so incidents
         # can be investigated; in every other Environment they are deleted to
-        # avoid leaving residual cost (Req 12.6).
+        # avoid leaving residual cost).
         is_prod = self.config.env_name == PROD_ENV_NAME
 
         return logs.LogGroup(
@@ -309,7 +305,7 @@ class EcsWebService(Construct):
         prefix: str,
         statements: Sequence[iam.PolicyStatement] | None,
     ) -> iam.Role:
-        """Create the component's dedicated task role (Req 8.1).
+        """Create the component's dedicated task role.
 
         The role starts with no permissions: each component receives only the
         statements it needs over resources of its own Environment, with no broad
@@ -330,7 +326,7 @@ class EcsWebService(Construct):
         return role
 
     def _create_execution_role(self, prefix: str) -> iam.Role:
-        """Create the ECS agent's dedicated execution role (Req 8.1).
+        """Create the ECS agent's dedicated execution role.
 
         No managed policies are attached: CDK adds only the specific permissions
         needed to pull the image from the Environment's ECR repository, write to
@@ -350,9 +346,9 @@ class EcsWebService(Construct):
 
         No explicit grant is added here: doing so would only duplicate a
         statement CDK already scopes to the exact resource, and a hand-written
-        one would risk being broader than the parameter actually referenced
-        (Reqs 8.1, 8.2, 13.3). The per-Environment path statement of the *task*
-        role is a separate concern and belongs to the caller (Req 13.5).
+        one would risk being broader than the parameter actually referenced.
+        The per-Environment path statement of the *task*
+        role is a separate concern and belongs to the caller.
         """
         return iam.Role(
             self,
@@ -373,7 +369,7 @@ class EcsWebService(Construct):
         vpc: ec2.IVpc,
         prefix: str,
     ) -> elbv2.ApplicationTargetGroup:
-        """Create the target group with the parameterized health check (Req 2.6)."""
+        """Create the target group with the parameterized health check."""
         interval_seconds = self.config.health_check_interval_seconds
         # The load balancer requires a timeout strictly lower than the interval.
         timeout_seconds = min(HEALTH_CHECK_TIMEOUT_SECONDS, max(1, interval_seconds - 1))
@@ -401,7 +397,7 @@ class EcsWebService(Construct):
                 timeout=Duration.seconds(timeout_seconds),
                 healthy_threshold_count=HEALTHY_THRESHOLD_COUNT,
                 # Consecutive failure threshold after which the task is
-                # considered unhealthy and ECS replaces it (Reqs 2.4, 2.6).
+                # considered unhealthy and ECS replaces it.
                 unhealthy_threshold_count=self.config.health_check_unhealthy_threshold,
             ),
         )

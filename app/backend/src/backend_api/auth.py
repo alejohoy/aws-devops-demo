@@ -6,7 +6,7 @@ User Pool, and has checked the issuer (``iss``), the audience (``aud`` in id
 tokens, ``client_id`` in access tokens) and the expiration (``exp``). A token
 that is malformed, has an invalid signature, is expired, or was issued by
 another Environment's User Pool fails this verification and the request is
-rejected without running the operation (Reqs 5.4, 5.5).
+rejected without running the operation.
 
 The JWKS is downloaded from the User Pool's public endpoint and cached with a
 short TTL: this avoids one network call per request while still allowing a key
@@ -165,7 +165,7 @@ def verify_token(
 
     Raises :class:`TokenValidationError` if the token is malformed, its
     signature does not match any key in the JWKS, it is expired, or its issuer
-    or audience are not those of the Environment (Req 5.4).
+    or audience are not those of the Environment.
     """
     if not cognito.is_configured:
         raise TokenValidationError(

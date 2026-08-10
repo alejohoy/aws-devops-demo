@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""CDK application entry point (Reqs 6.1, 6.2, 6.4, 6.8, 8.7).
+"""CDK application entry point.
 
 Assembles the entire Infrastructure from a single code base: for every
 Environment declared in :mod:`config.environments` it instantiates the same
-6 stacks, parameterized only by their ``EnvironmentConfig`` (Req 6.2), with no
+6 stacks, parameterized only by their ``EnvironmentConfig``, with no
 duplicated stack or construct code.
 
 Execution order:
@@ -12,12 +12,12 @@ Execution order:
    with :func:`config.validation.validate_environments` BEFORE any stack is
    instantiated. An invalid parameter or overlapping CIDRs across Environments
    abort ``cdk synth``/``cdk deploy`` with a message that identifies the
-   Environment, the parameter and the value (Reqs 1.7, 2.7, 4.3).
+   Environment, the parameter and the value.
 2. **Per-Environment instantiation** using the ``{project}-{environment}-{domain}``
    naming convention (for example ``awsdemo-dev-network``), which produces
    independent CloudFormation stacks per Environment: an operation on one
-   Environment never touches the other's resources (Reqs 6.4, 6.8).
-3. **Global tagging** of every resource that supports tags (Req 8.7).
+   Environment never touches the other's resources.
+3. **Global tagging** of every resource that supports tags.
 
 Cross-stack dependencies are resolved by passing construct objects between
 stacks of the same ``App``; CloudFormation materializes them as managed
@@ -26,14 +26,14 @@ exports/imports and derives the deployment order from them:
 ``network`` → ``database`` → ``compute`` → ``observability``, with ``repository``
 and ``auth`` as additional inputs to ``compute``.
 
-Tagging (Req 8.7): ``ManagedBy`` is applied at the application level, while
+Tagging: ``ManagedBy`` is applied at the application level, while
 ``Project`` and ``Environment`` are applied to each Environment's set of
 stacks, because their values come from that Environment's configuration and
 cannot be single values for the whole application.
 
 The container image tag deployed by the Environment comes from CDK context
 (``-c image_tag=<sha>``) or from the ``IMAGE_TAG`` environment variable, so that
-the CI_CD_Pipeline deploys the image tagged with the commit SHA (Req 7.7)
+the CI_CD_Pipeline deploys the image tagged with the commit SHA
 without editing the IaC.
 """
 
@@ -51,18 +51,18 @@ from stacks.observability_stack import ObservabilityStack
 from stacks.repository_stack import RepositoryStack
 
 #: CDK context key and environment variable holding the tag of the image
-#: published by the CI_CD_Pipeline (Req 7.7).
+#: published by the CI_CD_Pipeline.
 IMAGE_TAG_CONTEXT_KEY = "image_tag"
 IMAGE_TAG_ENV_VAR = "IMAGE_TAG"
 
-#: Application-wide tags (Req 8.7).
+#: Application-wide tags.
 PROJECT_TAG = "Project"
 ENVIRONMENT_TAG = "Environment"
 MANAGED_BY_TAG = "ManagedBy"
 MANAGED_BY_VALUE = "aws-cdk"
 
 #: Stack domain suffixes, following the ``{project}-{environment}-{domain}``
-#: naming convention (Req 6.8).
+#: naming convention.
 NETWORK_DOMAIN = "network"
 REPOSITORY_DOMAIN = "repository"
 AUTH_DOMAIN = "auth"
@@ -85,7 +85,7 @@ def create_environment_stacks(
     *,
     image_tag: str = DEFAULT_IMAGE_TAG,
 ) -> dict[str, Stack]:
-    """Instantiate and tag the 6 stacks of one Environment (Reqs 6.2, 6.8, 8.7).
+    """Instantiate and tag the 6 stacks of one Environment.
 
     Takes an already normalized and validated configuration. Returns the stacks
     indexed by domain so the caller (or the tests) can inspect the assembly
@@ -94,7 +94,7 @@ def create_environment_stacks(
     prefix = f"{config.project}-{config.env_name}"
 
     # Networking and isolation: source of the VPC, the subnet selections and
-    # the security groups consumed by the remaining stacks (Req 6.3).
+    # the security groups consumed by the remaining stacks.
     network = NetworkStack(app, f"{prefix}-{NETWORK_DOMAIN}", config=config)
 
     # Container_Registry of the Environment: ECR repositories for both images.
@@ -148,7 +148,7 @@ def create_environment_stacks(
     # The project identifier and the Environment name come from this
     # Environment's configuration, so they are applied to its stacks rather
     # than to the whole application; both propagate to 100% of the taggable
-    # resources (Req 8.7).
+    # resources.
     for stack in stacks.values():
         Tags.of(stack).add(PROJECT_TAG, config.project)
         Tags.of(stack).add(ENVIRONMENT_TAG, config.env_name)
@@ -165,11 +165,11 @@ def build_app(app: App | None = None) -> App:
     app = app or App()
 
     # Fail-fast: normalization (prod invariants) and cross-Environment CIDR
-    # validation before any instantiation (Reqs 1.7, 2.7, 4.3, 4.6).
+    # validation before any instantiation.
     environments = validate_environments(get_environments().values())
 
     # Tag shared by the whole application: every resource is managed by the
-    # IaC, never by the AWS console (Reqs 6.1, 8.7).
+    # IaC, never by the AWS console.
     Tags.of(app).add(MANAGED_BY_TAG, MANAGED_BY_VALUE)
 
     image_tag = resolve_image_tag(app)

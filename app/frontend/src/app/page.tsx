@@ -3,7 +3,6 @@ import { readRuntimeConfig } from "../lib/config";
 
 // Forced SSR: the page is rendered on the server for every incoming request,
 // never as static content pre-generated at build time.
-// (Requirements 3.1, 3.4, 7.3)
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {

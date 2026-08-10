@@ -16,7 +16,7 @@ def _connection_kwargs() -> dict:
 
     The configuration is resolved on every query from the environment injected
     by ECS (standard RDS JSON secret), so that a secret rotation is reflected
-    without rebuilding the module (Req 2.2).
+    without rebuilding the module.
     """
     return load_config().database.connection_kwargs()
 

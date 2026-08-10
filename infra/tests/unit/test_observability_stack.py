@@ -5,13 +5,13 @@ network, repositories, authentication, database and compute) for the dev and pro
 Environments and verify over the resulting templates:
 
 - Backend_API availability alarm over ``UnHealthyHostCount`` with threshold and
-  consecutive evaluations parameterized per Environment (Reqs 9.3, 9.4);
+  consecutive evaluations parameterized per Environment;
 - 5xx response alarm of the public entry point with a threshold taken from the
-  Environment configuration (Req 9.3);
+  Environment configuration;
 - every alarm notifies the Environment SNS topic, whose email subscription is
-  also parameterizable (Req 9.5);
+  also parameterizable;
 - application log groups with a naming convention per component and Environment
-  and retention taken from the configuration (Reqs 9.1, 9.6). The log groups are
+  and retention taken from the configuration. The log groups are
   created by the ``EcsWebService`` construct next to each service, so they are
   verified over the compute stack template.
 """
@@ -42,7 +42,7 @@ TOPIC_TYPE = "AWS::SNS::Topic"
 SUBSCRIPTION_TYPE = "AWS::SNS::Subscription"
 LOG_GROUP_TYPE = "AWS::Logs::LogGroup"
 
-#: Notification email used in the synthesized Environments (Req 9.5).
+#: Notification email used in the synthesized Environments.
 ALERT_EMAIL = "operations@example.com"
 
 
@@ -50,7 +50,7 @@ ALERT_EMAIL = "operations@example.com"
 # Synthesis and template reading helpers
 # ----------------------------------------------------------------------
 def _observable_config(config: EnvironmentConfig) -> EnvironmentConfig:
-    """Adds the notification channel of the Environment (Req 9.5)."""
+    """Adds the notification channel of the Environment."""
     return dataclasses.replace(config, alert_email=ALERT_EMAIL)
 
 
@@ -141,13 +141,13 @@ def _log_groups(template: Template) -> dict[str, dict]:
 
 
 # ----------------------------------------------------------------------
-# Reqs 9.3, 9.4: Backend_API availability alarm
+# Backend_API availability alarm
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", ["dev_templates", "prod_templates"])
 def test_backend_availability_alarm_watches_unhealthy_hosts(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """A sustained unhealthy task triggers the alarm (Reqs 9.3, 9.4)."""
+    """A sustained unhealthy task triggers the alarm."""
     observability, _, config = _templates(fixture_name, request)
 
     alarm = _alarm(observability, config, f"{BACKEND_COMPONENT}-unhealthy-hosts")
@@ -157,7 +157,7 @@ def test_backend_availability_alarm_watches_unhealthy_hosts(
     assert alarm["Statistic"] == "Maximum"
     assert alarm["Threshold"] == UNHEALTHY_HOST_THRESHOLD == 1
     assert alarm["ComparisonOperator"] == "GreaterThanOrEqualToThreshold"
-    # Consecutive evaluations and period taken from the IaC (Reqs 9.3, 9.4).
+    # Consecutive evaluations and period taken from the IaC.
     assert alarm["EvaluationPeriods"] == config.alarm_evaluation_periods == 3
     assert alarm["Period"] <= 300
     # With no data the service cannot be claimed to be healthy.
@@ -165,7 +165,7 @@ def test_backend_availability_alarm_watches_unhealthy_hosts(
 
 
 def test_evaluation_periods_of_every_alarm_come_from_the_configuration() -> None:
-    """Changing the Environment evaluations changes every alarm (Req 9.3)."""
+    """Changing the Environment evaluations changes every alarm."""
     config = _observable_config(
         dataclasses.replace(get_dev_config(), alarm_evaluation_periods=5)
     )
@@ -177,13 +177,13 @@ def test_evaluation_periods_of_every_alarm_come_from_the_configuration() -> None
 
 
 # ----------------------------------------------------------------------
-# Req 9.3: 5xx error alarm of the public entry point
+# 5xx error alarm of the public entry point
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", ["dev_templates", "prod_templates"])
 def test_error_rate_alarm_uses_the_configured_5xx_threshold(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """The 5xx threshold of the entry point is an IaC parameter (Req 9.3)."""
+    """The 5xx threshold of the entry point is an IaC parameter."""
     observability, _, config = _templates(fixture_name, request)
 
     alarm = _alarm(observability, config, "alb-5xx")
@@ -208,7 +208,7 @@ def test_error_rate_alarm_uses_the_configured_5xx_threshold(
 
 
 def test_custom_5xx_threshold_reaches_the_template() -> None:
-    """Changing the threshold in the configuration changes the template (Req 9.3)."""
+    """Changing the threshold in the configuration changes the template."""
     config = _observable_config(
         dataclasses.replace(get_dev_config(), alb_5xx_threshold=25)
     )
@@ -219,12 +219,12 @@ def test_custom_5xx_threshold_reaches_the_template() -> None:
 
 
 # ----------------------------------------------------------------------
-# Req 9.2: Database alarms
+# Database alarms
 # ----------------------------------------------------------------------
 def test_database_alarms_watch_cpu_and_free_storage(
     dev_templates: tuple[Template, Template],
 ) -> None:
-    """The Database is watched by CPU and free storage (Req 9.2)."""
+    """The Database is watched by CPU and free storage."""
     observability, _ = dev_templates
     config = _observable_config(get_dev_config())
 
@@ -245,13 +245,13 @@ def test_database_alarms_watch_cpu_and_free_storage(
 
 
 # ----------------------------------------------------------------------
-# Req 9.5: alarm notification through the Environment channel
+# alarm notification through the Environment channel
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", ["dev_templates", "prod_templates"])
 def test_every_alarm_notifies_the_environment_topic(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """Every alarm publishes into the Environment SNS topic (Req 9.5)."""
+    """Every alarm publishes into the Environment SNS topic."""
     observability, _, config = _templates(fixture_name, request)
 
     topic_id = _topic_logical_id(observability)
@@ -270,7 +270,7 @@ def test_every_alarm_notifies_the_environment_topic(
 def test_notification_channel_is_configured_per_environment(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """The notification destination comes from the configuration (Req 9.5)."""
+    """The notification destination comes from the configuration."""
     observability, _, config = _templates(fixture_name, request)
 
     topic = observability.find_resources(TOPIC_TYPE)[
@@ -290,7 +290,7 @@ def test_notification_channel_is_configured_per_environment(
 def test_without_alert_email_the_topic_exists_without_subscribers(
     dev_without_email_templates: tuple[Template, Template],
 ) -> None:
-    """Without a configured email the alarms still have a destination (Req 9.5)."""
+    """Without a configured email the alarms still have a destination."""
     observability, _ = dev_without_email_templates
 
     # The topic is created anyway: the alarms keep their action and it can be
@@ -302,13 +302,13 @@ def test_without_alert_email_the_topic_exists_without_subscribers(
 
 
 # ----------------------------------------------------------------------
-# Reqs 9.1, 9.6: log groups per component and Environment with retention
+# log groups per component and Environment with retention
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", ["dev_templates", "prod_templates"])
 def test_application_logs_are_centralized_per_component_and_environment(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """One log group per component and Environment, with IaC retention (Reqs 9.1, 9.6)."""
+    """One log group per component and Environment, with IaC retention."""
     _, compute, config = _templates(fixture_name, request)
 
     log_groups = _log_groups(compute)
@@ -317,8 +317,7 @@ def test_application_logs_are_centralized_per_component_and_environment(
         f"/{config.project}/{config.env_name}/{component}"
         for component in (BACKEND_COMPONENT, FRONTEND_COMPONENT)
     }
-    # The naming convention allows filtering per Environment and per component
-    # (Req 9.6).
+    # The naming convention allows filtering per Environment and per component.
     assert set(log_groups) == expected_names
 
     for properties in log_groups.values():
@@ -326,7 +325,7 @@ def test_application_logs_are_centralized_per_component_and_environment(
 
 
 def test_custom_log_retention_reaches_the_template() -> None:
-    """Changing the Environment retention changes the template (Reqs 9.1, 9.6)."""
+    """Changing the Environment retention changes the template."""
     config = _observable_config(
         dataclasses.replace(get_dev_config(), log_retention_days=30)
     )
@@ -341,7 +340,7 @@ def test_production_keeps_a_longer_log_retention_than_development(
     dev_templates: tuple[Template, Template],
     prod_templates: tuple[Template, Template],
 ) -> None:
-    """prod keeps the logs longer through configuration only (Req 9.6)."""
+    """prod keeps the logs longer through configuration only."""
     _, dev_compute = dev_templates
     _, prod_compute = prod_templates
 

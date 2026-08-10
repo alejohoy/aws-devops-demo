@@ -26,10 +26,10 @@ from config.validation import (
 )
 
 #: Environment names used in generation (includes prod to exercise the
-#: stricter retention minimum of Req 4.3).
+#: stricter retention minimum).
 ENV_NAMES = ["dev", "prod", "staging", "qa"]
 
-#: CIDR values that are malformed by construction (Req 1.7).
+#: CIDR values that are malformed by construction.
 INVALID_CIDRS = [
     "10.0.0.1/16",      # host bits present (strict=False would be valid)
     "999.0.0.0/16",     # octet out of range
@@ -42,12 +42,12 @@ INVALID_CIDRS = [
 
 
 def _valid_count() -> st.SearchStrategy[int]:
-    """Valid instance counts: integers >= 1 (Reqs 2.5, 2.7)."""
+    """Valid instance counts: integers >= 1."""
     return st.integers(min_value=1, max_value=8)
 
 
 def _invalid_count() -> st.SearchStrategy[object]:
-    """Invalid counts: lower than 1 or not integers (Req 2.7)."""
+    """Invalid counts: lower than 1 or not integers."""
     return st.one_of(
         st.integers(min_value=-5, max_value=0),
         st.sampled_from([0.5, 1.0, 2.5]),
@@ -151,7 +151,7 @@ def _env_specs(draw: st.DrawFn) -> list[tuple[EnvironmentConfig, bool]]:
 
 
 def _cidrs_overlap(configs: list[EnvironmentConfig]) -> bool:
-    """Overlap oracle between CIDRs of distinct Environments (Req 1.7)."""
+    """Overlap oracle between CIDRs of distinct Environments."""
     networks = [ipaddress.ip_network(c.vpc_cidr, strict=True) for c in configs]
     return any(
         left.overlaps(right)
@@ -168,7 +168,6 @@ def _cidrs_overlap(configs: list[EnvironmentConfig]) -> bool:
 # the backup retention is >= 7 days in prod and >= 1 day in the remaining
 # Environments. Every invalid configuration is rejected with an error before
 # synthesizing, without applying any change.
-# Validates: Requirements 1.7, 2.7, 4.3
 @settings(max_examples=100, deadline=None)
 @given(specs=_env_specs())
 def test_validation_accepts_iff_all_rules_hold(

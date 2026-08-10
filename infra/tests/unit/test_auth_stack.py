@@ -5,12 +5,12 @@ resulting declarative configuration with ``aws_cdk.assertions``:
 
 - the password policy defined in the IaC: minimum length of 8 characters and at
   least one uppercase letter, one lowercase letter, one number and one special
-  character (Req 5.3);
+  character;
 - an independent User Pool and App Client per Environment, with names of their
-  own Environment and no resources shared between them (Req 5.5);
+  own Environment and no resources shared between them;
 - the validity of the issued JWTs taken from the Environment configuration:
   access and identity tokens with ``token_validity_minutes`` and refresh token
-  with the validity in days declared by the stack (Req 5.6).
+  with the validity in days declared by the stack.
 """
 
 import dataclasses
@@ -63,13 +63,13 @@ def _user_pool_client(template: Template) -> dict:
 
 
 # ----------------------------------------------------------------------
-# Req 5.3: password policy defined in the IaC
+# password policy defined in the IaC
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("env_name", ["dev", "prod"])
 def test_password_policy_requires_all_character_classes(
     env_name: str, dev_template: Template, prod_template: Template
 ) -> None:
-    """At least 8 characters with uppercase, lowercase, number and symbol (Req 5.3)."""
+    """At least 8 characters with uppercase, lowercase, number and symbol."""
     template = dev_template if env_name == "dev" else prod_template
 
     policy = _user_pool(template)["Policies"]["PasswordPolicy"]
@@ -85,7 +85,7 @@ def test_password_policy_requires_all_character_classes(
 def test_password_policy_is_declared_in_the_template(
     env_name: str, dev_template: Template, prod_template: Template
 ) -> None:
-    """The policy lives in the IaC, not in configuration outside the template (Req 5.3)."""
+    """The policy lives in the IaC, not in configuration outside the template."""
     template = dev_template if env_name == "dev" else prod_template
 
     template.has_resource_properties(
@@ -103,13 +103,13 @@ def test_password_policy_is_declared_in_the_template(
 
 
 # ----------------------------------------------------------------------
-# Req 5.6: JWT validity parameterized per Environment
+# JWT validity parameterized per Environment
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("env_name", ["dev", "prod"])
 def test_token_validity_comes_from_environment_configuration(
     env_name: str, dev_template: Template, prod_template: Template
 ) -> None:
-    """Access and id tokens expire according to ``token_validity_minutes`` (Req 5.6)."""
+    """Access and id tokens expire according to ``token_validity_minutes``."""
     template = dev_template if env_name == "dev" else prod_template
     config = get_dev_config() if env_name == "dev" else get_prod_config()
 
@@ -125,7 +125,7 @@ def test_token_validity_comes_from_environment_configuration(
 def test_refresh_token_validity_matches_the_configured_days(
     env_name: str, dev_template: Template, prod_template: Template
 ) -> None:
-    """The refresh token expires after the 30 days declared in the IaC (Req 5.6).
+    """The refresh token expires after the 30 days declared in the IaC.
 
     CDK expresses the refresh token validity in minutes in the template, so the
     30 days are equivalent to 43,200 minutes.
@@ -139,7 +139,7 @@ def test_refresh_token_validity_matches_the_configured_days(
 
 
 def test_custom_token_validity_is_reflected_in_the_template() -> None:
-    """Changing the validity in the configuration changes the template (Req 5.6)."""
+    """Changing the validity in the configuration changes the template."""
     config = dataclasses.replace(get_dev_config(), token_validity_minutes=15)
 
     client = _user_pool_client(_synth(config))
@@ -149,13 +149,13 @@ def test_custom_token_validity_is_reflected_in_the_template() -> None:
 
 
 # ----------------------------------------------------------------------
-# Req 5.5: an independent Authentication_Service per Environment
+# an independent Authentication_Service per Environment
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("env_name", ["dev", "prod"])
 def test_each_environment_provisions_exactly_one_user_pool_and_client(
     env_name: str, dev_template: Template, prod_template: Template
 ) -> None:
-    """Each Environment provisions its own pool and its own client (Req 5.5)."""
+    """Each Environment provisions its own pool and its own client."""
     template = dev_template if env_name == "dev" else prod_template
     config = get_dev_config() if env_name == "dev" else get_prod_config()
 
@@ -175,7 +175,7 @@ def test_each_environment_provisions_exactly_one_user_pool_and_client(
 def test_environments_do_not_share_user_pools(
     dev_template: Template, prod_template: Template
 ) -> None:
-    """dev and prod share no users, tokens or configuration (Req 5.5)."""
+    """dev and prod share no users, tokens or configuration."""
     dev_pool_name = _user_pool(dev_template)["UserPoolName"]
     prod_pool_name = _user_pool(prod_template)["UserPoolName"]
     dev_client_name = _user_pool_client(dev_template)["ClientName"]

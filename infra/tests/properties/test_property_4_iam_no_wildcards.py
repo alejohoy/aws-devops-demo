@@ -6,8 +6,6 @@
 # resource.
 """Property 4: IAM policies without resource wildcards.
 
-**Validates: Requirements 8.1**
-
 Consumes the same strategy and the same memoized synthesis as property 3
 (:mod:`tests.properties.synthesized_templates`), so that each generated
 Environment configuration is synthesized only once for the three template
@@ -171,7 +169,7 @@ def test_property_4_iam_policies_have_no_resource_wildcards(
             continue
 
         # The statement uses the total wildcard: it is only admissible if *all*
-        # of its actions are in the explicit exception list (Req 8.1).
+        # of its actions are in the explicit exception list.
         offending = sorted(set(actions) - RESOURCE_WILDCARD_ALLOWED_ACTIONS)
         assert not offending, (
             f"the policy '{path}' of resource '{logical_id}' ({resource_type}) "

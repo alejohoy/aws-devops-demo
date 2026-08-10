@@ -7,7 +7,7 @@ Endpoints:
   reports the connectivity state.
 - ``GET /api/protected``: requires a valid JWT from the Authentication_Service
   of the same Environment; rejects with 401, without running the operation, any
-  token that is invalid, expired, or issued by another Environment (Req 5.4).
+  token that is invalid, expired, or issued by another Environment.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ logger = logging.getLogger("backend_api")
 
 # Fail-fast startup: if the Environment's DB secret is not accessible, the
 # secret name (never its value) is logged and the process exits with a non-zero
-# code before accepting traffic (Reqs 2.2, 8.3).
+# code before accepting traffic.
 CONFIG = load_config_or_exit()
 logger.info(
     "Configuration loaded; DB secret: %s",
@@ -69,7 +69,7 @@ def status() -> JSONResponse:
 
 
 def execute_protected_operation(claims: Mapping[str, Any]) -> dict:
-    """Protected operation; only runs with a verified token (Req 5.4)."""
+    """Protected operation; only runs with a verified token."""
     return {
         "message": "access authorized",
         "subject": str(claims.get("sub", "")),
@@ -94,9 +94,9 @@ def protected(
 
     Validates the JWT signature against the JWKS of the Environment's User Pool
     along with its issuer, audience and expiration claims. Any validation
-    failure returns 401 without running the requested operation (Req 5.4); the
+    failure returns 401 without running the requested operation; the
     User Pool configuration comes from the environment injected by the compute
-    stack (Req 2.3).
+    stack.
     """
     cognito = load_cognito_config()
     if not cognito.is_configured:

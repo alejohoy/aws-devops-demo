@@ -1,5 +1,4 @@
 # Backend_API image (FastAPI + uvicorn) - multi-stage build.
-# Requirement 7.2: the image builds without errors and is runnable on port 8080.
 
 # --- Stage 1: dependencies (isolated, cacheable virtual environment) ---
 FROM python:3.12-slim AS builder

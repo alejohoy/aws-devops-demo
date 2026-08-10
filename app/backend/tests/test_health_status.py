@@ -1,8 +1,5 @@
 """Tests for the Backend_API health and status endpoints.
 
-Covers Requirements 7.4 (connectivity confirmation based on a real query
-against the Database), 7.5 (distinguishable error on connection failure) and
-2.6 (the target group health check does not depend on the Database).
 """
 
 from __future__ import annotations
@@ -51,7 +48,7 @@ class _FakeConnection:
 
 
 def test_health_does_not_depend_on_the_database(monkeypatch) -> None:
-    """/api/health returns 200 without opening any DB connection (Req 2.6)."""
+    """/api/health returns 200 without opening any DB connection."""
     calls: list[str] = []
 
     def _forbidden_connection(**_kwargs: object) -> None:
@@ -68,7 +65,7 @@ def test_health_does_not_depend_on_the_database(monkeypatch) -> None:
 
 
 def test_status_returns_200_with_a_real_query(monkeypatch) -> None:
-    """/api/status runs `SELECT 1` and confirms connectivity (Req 7.4)."""
+    """/api/status runs `SELECT 1` and confirms connectivity."""
     executed: list[str] = []
 
     def _connect(**_kwargs: object) -> _FakeConnection:
@@ -84,7 +81,7 @@ def test_status_returns_200_with_a_real_query(monkeypatch) -> None:
 
 
 def test_status_returns_503_when_the_connection_fails(monkeypatch) -> None:
-    """/api/status returns a distinguishable error without real connectivity (Req 7.5)."""
+    """/api/status returns a distinguishable error without real connectivity."""
     monkeypatch.setenv("DB_HOST", "127.0.0.1")
     monkeypatch.setenv("DB_PORT", "1")
     monkeypatch.setenv("DB_CONNECT_TIMEOUT", "2")

@@ -14,7 +14,7 @@ Scope: the CI_CD_Pipeline is defined in `.github/workflows/pipeline.yml` (GitHub
 | Zero-downtime deployment | ECS rolling update with `minimum_healthy_percent=100` and `maximum_percent=200` |
 | Rollback by default | ECS deployment circuit breaker with `rollback=true` and automatic CloudFormation rollback |
 | Explicit approval for prod | GitHub Environment `prod` with required reviewers |
-| Configuration without redeployment | Non-sensitive per-Environment values live in Parameter Store under `/{project}/{environment}/`, referenced by ARN and resolved by the ECS agent at task start |
+| Configuration without redeployment | Non-sensitive per-Environment values live in Parameter Store under `/config/{project}/{environment}/`, referenced by ARN and resolved by the ECS agent at task start |
 
 ## CI_CD_Pipeline stage flow
 
@@ -95,7 +95,7 @@ With `backend_desired_count = 1` in dev, the rolling update uses temporary extra
 
 ## Changing a non-sensitive configuration value
 
-The non-sensitive configuration the containers consume lives in Parameter Store under `/{project}/{environment}/`, and the task definitions reference each parameter by ARN (the list of parameters and their consumers is in the [README](../README.md#runtime-configuration-in-parameter-store)). The ECS agent resolves those references when the task starts, so changing a value is an **operational action, not a deployment**: no `cdk deploy`, no new image, no pipeline run.
+The non-sensitive configuration the containers consume lives in Parameter Store under `/config/{project}/{environment}/`, and the task definitions reference each parameter by ARN (the list of parameters and their consumers is in the [README](../README.md#runtime-configuration-in-parameter-store)). The ECS agent resolves those references when the task starts, so changing a value is an **operational action, not a deployment**: no `cdk deploy`, no new image, no pipeline run.
 
 The example below changes the public entry point the Frontend calls; the same three steps apply to any of the Environment's parameters.
 
@@ -105,7 +105,7 @@ The example below changes the public entry point the Frontend calls; the same th
 export ENV_NAME=dev
 
 aws ssm put-parameter \
-  --name /awsdemo/$ENV_NAME/backend-api-url \
+  --name /config/awsdemo/$ENV_NAME/backend-api-url \
   --value https://dev.example.com \
   --type String \
   --overwrite
@@ -120,13 +120,13 @@ aws ecs update-service \
   --force-new-deployment
 ```
 
-Repeat for every service that consumes the parameter (`awsdemo-$ENV_NAME-frontend`, `awsdemo-$ENV_NAME-backend-api`); `cognito-user-pool-id`, `cognito-client-id` and `aws-region` are consumed by both.
+Repeat for every service that consumes the parameter (`awsdemo-$ENV_NAME-frontend`, `awsdemo-$ENV_NAME-backend-api`); `cognito-user-pool-id`, `cognito-client-id` and `region` are consumed by both.
 
 **Step 3 — Verify.** Confirm the stored value, that the deployment completed and that the behaviour depending on it is correct:
 
 ```bash
 # The value Parameter Store now serves
-aws ssm get-parameter --name /awsdemo/$ENV_NAME/backend-api-url \
+aws ssm get-parameter --name /config/awsdemo/$ENV_NAME/backend-api-url \
   --query 'Parameter.Value' --output text
 
 # Deployment completed and tasks replaced
@@ -146,7 +146,7 @@ A `rolloutState` of `COMPLETED` with `runningCount` equal to `desiredCount` mean
 
 Two caveats:
 
-- **The IaC still declares the initial value.** CloudFormation only rewrites a parameter when the value in the template changes, so a later `cdk deploy` leaves the manual value in place as long as its declared source has not changed. To make the change durable, land it at its source (`infra/config/environments.py` for `aws-region`, the corresponding stack for the values derived from constructs) and deploy through the pipeline.
+- **The IaC still declares the initial value.** CloudFormation only rewrites a parameter when the value in the template changes, so a later `cdk deploy` leaves the manual value in place as long as its declared source has not changed. To make the change durable, land it at its source (`infra/config/environments.py` for `region`, the corresponding stack for the values derived from constructs) and deploy through the pipeline.
 - **Only these values are operator-tunable.** `ENVIRONMENT`, `PORT` and `DB_SECRET_NAME` stay literal in the container definition, and everything that configures CloudFormation resources (health checks, `desired_count`, CPU/memory, CIDRs, retentions) requires an IaC deployment by definition. Secrets are not in this path either: the database credentials stay in Secrets Manager.
 
 ### When a referenced parameter is missing or unreadable

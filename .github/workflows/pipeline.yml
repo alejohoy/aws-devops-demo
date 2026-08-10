@@ -1,4 +1,4 @@
-# CI_CD_Pipeline (Reqs 7.7, 7.8, 8.1, 10.1, 10.2, 10.6)
+# CI_CD_Pipeline
 #
 # Stage flow documented in docs/deployment-strategy.md. Every stage is an
 # independent job: when one fails, GitHub Actions reports the failed stage and
@@ -19,7 +19,7 @@
 #
 # Authentication: GitHub OIDC assumes the dedicated IAM role of the target
 # Environment (`secrets.AWS_DEPLOY_ROLE_ARN`, defined in the GitHub Environment).
-# No long-lived AWS keys are stored in the Repository (Req 8.1).
+# No long-lived AWS keys are stored in the Repository.
 #
 # Triggers:
 #
@@ -81,8 +81,8 @@ env:
   PYTHON_VERSION: "3.12"
   NODE_VERSION: "22"
   CDK_VERSION: "2.178.1"
-  # Unique per-build identifier: the images and the IaC context share it
-  # (Req 7.7). A manual run may override it to deploy a tag that was already
+  # Unique per-build identifier: the images and the IaC context share it.
+  # A manual run may override it to deploy a tag that was already
   # published, which is what makes the redeployment path possible.
   IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
   # Fargate tasks run on linux/amd64.
@@ -179,9 +179,9 @@ jobs:
 
   # --------------------------------------------------------------------------
   # Stage 2 - Build: verifies that both Dockerfiles produce a runnable image
-  # (Req 7.2) and leaves them as artifacts. Nothing is published yet, so a
+  #  and leaves them as artifacts. Nothing is published yet, so a
   # failure in either build cannot leave partial images in the
-  # Container_Registry (Req 7.8).
+  # Container_Registry.
   #
   # This stage runs on a pull request too: a broken Dockerfile is reported
   # before the merge. It is skipped only when a manual run asks for an
@@ -287,7 +287,7 @@ jobs:
 
   # --------------------------------------------------------------------------
   # Stage 4 - IaC plan: cdk synth validates the templates and cdk diff leaves a
-  # reviewable change plan in the job log and in the run summary (Req 10.1).
+  # reviewable change plan in the job log and in the run summary.
   # --------------------------------------------------------------------------
   plan-dev:
     name: Stage 4 - IaC plan (dev)
@@ -433,9 +433,9 @@ jobs:
         run: echo "::error title=Stage 5 - Deploy dev::The deployment failed; CloudFormation rolled the stack back and nothing is promoted to prod"
   # --------------------------------------------------------------------------
   # Stage 6 - Smoke tests against dev: validates the public entry point of the
-  # Environment that was just deployed (Reqs 7.3, 7.4, 3.5, 8.5). A failure
+  # Environment that was just deployed. A failure
   # leaves the run in a failed state before the approval stage, so it blocks the
-  # promotion to prod (Reqs 10.2, 10.6).
+  # promotion to prod.
   # --------------------------------------------------------------------------
   smoke-tests-dev:
     name: Stage 6 - Smoke tests (dev)
@@ -508,7 +508,7 @@ jobs:
   # --------------------------------------------------------------------------
   # Stages 7-8 - Explicit approval and promotion of the images to prod.
   #
-  # Stage 7 (Req 10.3): `environment: prod` is a GitHub Environment configured
+  # Stage 7: `environment: prod` is a GitHub Environment configured
   # with required reviewers, so the job stays pending until an Operator approves
   # it. GitHub records the approval (user, timestamp and optional comment) in
   # the workflow run itself. A rejection, or no approval, ends the run without
@@ -517,8 +517,7 @@ jobs:
   # Stage 8: the images built in stage 2 and validated by the dev smoke tests
   # are re-tagged and published to the prod repositories keeping the commit SHA
   # tag. Nothing is rebuilt: the artifacts loaded here are bit for bit the ones
-  # that ran in dev, so the promoted version is traceable to a single build
-  # (Req 10.6 - the stage only runs when stages 1-6 are green).
+  # that ran in dev, so the promoted version is traceable to a single build.
   # --------------------------------------------------------------------------
   # On a redeployment this stage is skipped: there is no stage 2 artifact to
   # promote, and the Environment's role is scoped to its own repositories, so it
@@ -591,16 +590,16 @@ jobs:
   #
   # Availability during the deployment is provided by the `EcsWebService`
   # construct: rolling update with `minimum_healthy_percent=100` /
-  # `maximum_percent=200` (Req 10.4) and a deployment circuit breaker with
+  # `maximum_percent=200` and a deployment circuit breaker with
   # `rollback=true`, which keeps the previous version in service and prevents
-  # the failed one from receiving traffic (Req 10.5). No extra step in the
+  # the failed one from receiving traffic. No extra step in the
   # pipeline is needed for the rollback.
   # --------------------------------------------------------------------------
   deploy-prod:
     name: Stage 9 - Deploy prod
     runs-on: ubuntu-latest
     # `push-prod` is skipped on a redeployment, but the dev smoke tests are
-    # never optional: prod is only reachable through a green stage 6 (Req 10.6).
+    # never optional: prod is only reachable through a green stage 6.
     needs: [smoke-tests-dev, push-prod]
     if: >-
       ${{ always()

@@ -3,17 +3,16 @@
 They synthesize ``NetworkStack`` for the dev and prod Environments and verify the
 resulting declarative configuration with ``aws_cdk.assertions``:
 
-- public, application and data subnets across 2 availability zones (Req 1.1);
+- public, application and data subnets across 2 availability zones;
 - the data layer without a public IP nor a route to the internet, with ingress
-  only from the Backend_API security group on the database port (Req 1.2);
+  only from the Backend_API security group on the database port;
 - the Backend_API in private subnets with ingress only from the load balancer
-  security group (Req 1.3);
+  security group;
 - rules between internal components by security group reference, with no open
-  ranges (Req 1.4);
+  ranges;
 - both ``egress_mode`` modes as examples: ``nat`` (NAT gateways in public
-  subnets) and ``endpoints`` (no NAT, with VPC endpoints) — Req 1.5;
-- ingress from 0.0.0.0/0 only towards the load balancer on HTTP and HTTPS
-  (Req 1.6).
+  subnets) and ``endpoints`` (no NAT, with VPC endpoints);
+- ingress from 0.0.0.0/0 only towards the load balancer on HTTP and HTTPS.
 """
 
 import dataclasses
@@ -54,7 +53,7 @@ def _synth(config: EnvironmentConfig) -> Template:
 
 
 def _dev_endpoints_config() -> EnvironmentConfig:
-    """dev with NAT-less egress, to exercise the ``endpoints`` mode (Req 1.5)."""
+    """dev with NAT-less egress, to exercise the ``endpoints`` mode."""
     return dataclasses.replace(
         get_dev_config(), egress_mode="endpoints", nat_gateways=0
     )
@@ -158,7 +157,7 @@ def _default_routes(template: Template, route_tables: set[str]) -> list[dict]:
 
 
 # ----------------------------------------------------------------------
-# Req 1.1: subnets across at least 2 availability zones
+# subnets across at least 2 availability zones
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("env_name", ["dev", "prod"])
 @pytest.mark.parametrize(
@@ -170,7 +169,7 @@ def test_each_subnet_group_spans_two_availability_zones(
     dev_template: Template,
     prod_template: Template,
 ) -> None:
-    """Each layer has a subnet in 2 distinct AZs (Req 1.1)."""
+    """Each layer has a subnet in 2 distinct AZs."""
     template = dev_template if env_name == "dev" else prod_template
     subnets = _subnets_by_group(template, group)
 
@@ -186,7 +185,7 @@ def test_each_subnet_group_spans_two_availability_zones(
 def test_only_public_subnets_map_public_ip_on_launch(
     env_name: str, dev_template: Template, prod_template: Template
 ) -> None:
-    """Only the public layer assigns a public IP automatically (Reqs 1.2, 1.3)."""
+    """Only the public layer assigns a public IP automatically."""
     template = dev_template if env_name == "dev" else prod_template
 
     for resource in _subnets_by_group(template, PUBLIC_SUBNET_GROUP).values():
@@ -198,13 +197,13 @@ def test_only_public_subnets_map_public_ip_on_launch(
 
 
 # ----------------------------------------------------------------------
-# Req 1.2: data layer with no route to the internet and ingress only from the backend
+# data layer with no route to the internet and ingress only from the backend
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("env_name", ["dev", "prod"])
 def test_data_subnets_have_no_route_to_internet(
     env_name: str, dev_template: Template, prod_template: Template
 ) -> None:
-    """The data subnets have no default route to the internet (Req 1.2)."""
+    """The data subnets have no default route to the internet."""
     template = dev_template if env_name == "dev" else prod_template
     route_tables = _route_tables_of_group(template, DATA_SUBNET_GROUP)
 
@@ -216,7 +215,7 @@ def test_data_subnets_have_no_route_to_internet(
 def test_database_accepts_only_backend_security_group_on_db_port(
     env_name: str, dev_template: Template, prod_template: Template
 ) -> None:
-    """The database SG only admits the Backend_API on 5432 (Reqs 1.2, 1.4)."""
+    """The database SG only admits the Backend_API on 5432."""
     template = dev_template if env_name == "dev" else prod_template
     database_sg = _security_group_id(template, "-sg-database")
     backend_sg = _security_group_id(template, "-sg-backend")
@@ -244,7 +243,7 @@ def test_database_accepts_only_backend_security_group_on_db_port(
 
 
 # ----------------------------------------------------------------------
-# Reqs 1.3, 1.4: private compute with ingress by SG reference
+# private compute with ingress by SG reference
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("env_name", ["dev", "prod"])
 @pytest.mark.parametrize(
@@ -258,7 +257,7 @@ def test_compute_accepts_only_load_balancer_security_group(
     dev_template: Template,
     prod_template: Template,
 ) -> None:
-    """Backend_API and Frontend only admit the load balancer (Reqs 1.3, 1.4)."""
+    """Backend_API and Frontend only admit the load balancer."""
     template = dev_template if env_name == "dev" else prod_template
     target_sg = _security_group_id(template, sg_suffix)
     alb_sg = _security_group_id(template, "-sg-alb")
@@ -280,7 +279,7 @@ def test_internal_rules_never_use_open_cidr_ranges(
     prod_template: Template,
     dev_endpoints_template: Template,
 ) -> None:
-    """No internal rule uses 0.0.0.0/0 as a source (Req 1.4)."""
+    """No internal rule uses 0.0.0.0/0 as a source."""
     template = {
         "dev": dev_template,
         "prod": prod_template,
@@ -297,7 +296,7 @@ def test_internal_rules_never_use_open_cidr_ranges(
 
 
 # ----------------------------------------------------------------------
-# Req 1.6: ingress from the internet only towards the load balancer
+# ingress from the internet only towards the load balancer
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("env_name", ["dev", "prod", "dev-endpoints"])
 def test_only_load_balancer_is_open_to_internet_on_http_and_https(
@@ -306,7 +305,7 @@ def test_only_load_balancer_is_open_to_internet_on_http_and_https(
     prod_template: Template,
     dev_endpoints_template: Template,
 ) -> None:
-    """Only the ALB SG opens 0.0.0.0/0, and only on HTTP and HTTPS (Req 1.6)."""
+    """Only the ALB SG opens 0.0.0.0/0, and only on HTTP and HTTPS."""
     template = {
         "dev": dev_template,
         "prod": prod_template,
@@ -326,7 +325,7 @@ def test_only_load_balancer_is_open_to_internet_on_http_and_https(
 
 
 # ----------------------------------------------------------------------
-# Req 1.5: both egress modes as examples
+# both egress modes as examples
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize(("env_name", "expected_nat_gateways"), [("dev", 1), ("prod", 2)])
 def test_nat_egress_mode_places_nat_gateways_in_public_subnets(
@@ -335,7 +334,7 @@ def test_nat_egress_mode_places_nat_gateways_in_public_subnets(
     dev_template: Template,
     prod_template: Template,
 ) -> None:
-    """``nat`` mode: NAT gateways in public subnets and no VPC endpoints (Req 1.5)."""
+    """``nat`` mode: NAT gateways in public subnets and no VPC endpoints."""
     template = dev_template if env_name == "dev" else prod_template
     public_subnets = set(_subnets_by_group(template, PUBLIC_SUBNET_GROUP))
 
@@ -357,7 +356,7 @@ def test_nat_egress_mode_places_nat_gateways_in_public_subnets(
 def test_endpoints_egress_mode_replaces_nat_with_vpc_endpoints(
     dev_endpoints_template: Template,
 ) -> None:
-    """``endpoints`` mode: no NAT, with interface and gateway endpoints (Req 1.5)."""
+    """``endpoints`` mode: no NAT, with interface and gateway endpoints."""
     template = dev_endpoints_template
 
     assert template.find_resources("AWS::EC2::NatGateway") == {}
@@ -383,7 +382,7 @@ def test_endpoints_egress_mode_replaces_nat_with_vpc_endpoints(
 def test_endpoints_security_group_allows_only_compute_security_groups(
     dev_endpoints_template: Template,
 ) -> None:
-    """The endpoints only accept HTTPS from the Frontend and the Backend_API (Reqs 1.4, 1.5)."""
+    """The endpoints only accept HTTPS from the Frontend and the Backend_API."""
     template = dev_endpoints_template
     endpoints_sg = _security_group_id(template, "-sg-vpc-endpoints")
     expected_sources = {
@@ -399,12 +398,12 @@ def test_endpoints_security_group_allows_only_compute_security_groups(
 
 
 # ----------------------------------------------------------------------
-# Req 1.7: one VPC per Environment with distinct CIDRs
+# one VPC per Environment with distinct CIDRs
 # ----------------------------------------------------------------------
 def test_each_environment_gets_its_own_vpc_cidr(
     dev_template: Template, prod_template: Template
 ) -> None:
-    """Each Environment provisions its own VPC with a distinct CIDR (Req 1.7)."""
+    """Each Environment provisions its own VPC with a distinct CIDR."""
     dev_template.resource_count_is("AWS::EC2::VPC", 1)
     prod_template.resource_count_is("AWS::EC2::VPC", 1)
 

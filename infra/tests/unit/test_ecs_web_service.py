@@ -2,26 +2,25 @@
 
 They synthesize the construct twice with the same structural parameters, varying
 only the Environment configuration and the component (Frontend on port 3000,
-Backend_API on 8080), just as the compute stack will do (Req 6.3), and verify
+Backend_API on 8080), just as the compute stack will do, and verify
 over the resulting template:
 
-- ``desired_count`` and CPU/memory taken from the configuration (Reqs 2.5, 12.3);
-- rolling update 100/200 and circuit breaker with rollback (Reqs 10.4, 10.5);
+- ``desired_count`` and CPU/memory taken from the configuration;
+- rolling update 100/200 and circuit breaker with rollback;
 - target group health check parameterized in path, interval and consecutive
-  failure threshold, the basis of automatic task replacement (Reqs 2.4, 2.6);
+  failure threshold, the basis of automatic task replacement;
 - dedicated log group ``/{project}/{environment}/{component}`` with
-  parameterized retention and the ``awslogs`` driver (Reqs 9.1, 9.6);
-- dedicated task role per component and Environment, with no broad policies
-  (Req 8.1);
+  parameterized retention and the ``awslogs`` driver;
+- dedicated task role per component and Environment, with no broad policies;
 - secrets injected by ARN in the ``Secrets`` field and environment variables
-  carrying only non-sensitive configuration (Req 8.2);
+  carrying only non-sensitive configuration;
 - the ``secrets`` field working as the single injection mechanism for both
   sources at once — Secrets_Manager for the Database credentials and
   Parameter_Store for the non-sensitive per-Environment values — with every
   entry landing in ``Secrets[].ValueFrom`` as an ARN reference, no value
   reaching the container definition, the execution role reading only the
   referenced parameter ARNs and the ``Environment`` field keeping exactly the
-  literals the caller passed (Reqs 8.1, 8.2, 13.3).
+  literals the caller passed.
 """
 
 import dataclasses
@@ -42,11 +41,12 @@ from app_constructs.ecs_web_service import (
     EcsWebService,
     resolve_log_retention,
 )
+from app_constructs.environment_parameters import environment_path_prefix
 from config.environments import EnvironmentConfig, get_dev_config, get_prod_config
 
 SECRET_ENV_NAME = "DB_SECRET"
 
-#: Components exactly as the compute stack will instantiate them (Req 6.3).
+#: Components exactly as the compute stack will instantiate them.
 FRONTEND = ("frontend", 3000, "/")
 BACKEND = ("backend-api", 8080, "/api/health")
 
@@ -54,16 +54,16 @@ BACKEND = ("backend-api", 8080, "/api/health")
 TEST_ACCOUNT = "111111111111"
 
 #: Container variable -> parameter key under ``/{project}/{environment}/``, the
-#: non-sensitive per-Environment values Parameter_Store delivers (Reqs 13.1, 13.3).
+#: non-sensitive per-Environment values Parameter_Store delivers.
 PARAMETER_STORE_VARIABLES: dict[str, str] = {
     "BACKEND_API_URL": "backend-api-url",
     "COGNITO_USER_POOL_ID": "cognito-user-pool-id",
     "COGNITO_CLIENT_ID": "cognito-client-id",
-    "AWS_REGION": "aws-region",
+    "AWS_REGION": "region",
 }
 
 #: Read permissions CDK's ``grant_read`` gives the execution role for each
-#: referenced parameter, so the ECS agent can resolve it at task start (Req 8.2).
+#: referenced parameter, so the ECS agent can resolve it at task start.
 EXPECTED_PARAMETER_ACTIONS = {
     "ssm:DescribeParameters",
     "ssm:GetParameters",
@@ -78,7 +78,7 @@ def _sentinel(variable: str) -> str:
 
 
 def _literal_variables(config: EnvironmentConfig, container_port: int) -> dict[str, str]:
-    """Structural values that stay literal in ``environment`` (Reqs 13.3, 13.6)."""
+    """Structural values that stay literal in ``environment``."""
     return {
         "ENVIRONMENT": config.env_name,
         "PORT": str(container_port),
@@ -152,12 +152,12 @@ def _container(template: Template) -> dict:
 
 
 # ----------------------------------------------------------------------
-# Reqs 2.5, 12.3: task count and task size per Environment
+# task count and task size per Environment
 # ----------------------------------------------------------------------
 def test_desired_count_and_task_size_come_from_the_configuration(
     dev_frontend: Template, prod_backend: Template
 ) -> None:
-    """The task count and CPU/memory come from the configuration (Reqs 2.5, 12.3)."""
+    """The task count and CPU/memory come from the configuration."""
     dev_config, prod_config = get_dev_config(), get_prod_config()
 
     assert (
@@ -176,13 +176,13 @@ def test_desired_count_and_task_size_come_from_the_configuration(
 
 
 # ----------------------------------------------------------------------
-# Reqs 10.4, 10.5: rolling update and circuit breaker with rollback
+# rolling update and circuit breaker with rollback
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", ["dev_frontend", "prod_backend"])
 def test_rolling_update_keeps_capacity_and_rolls_back_on_failure(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """100/200 on the rolling update and automatic rollback (Reqs 10.4, 10.5)."""
+    """100/200 on the rolling update and automatic rollback."""
     template: Template = request.getfixturevalue(fixture_name)
 
     deployment = _properties(template, "AWS::ECS::Service")["DeploymentConfiguration"]
@@ -193,12 +193,12 @@ def test_rolling_update_keeps_capacity_and_rolls_back_on_failure(
 
 
 # ----------------------------------------------------------------------
-# Reqs 2.4, 2.6: parameterized target group health check
+# parameterized target group health check
 # ----------------------------------------------------------------------
 def test_health_check_uses_the_configured_path_interval_and_threshold(
     dev_frontend: Template, prod_backend: Template
 ) -> None:
-    """Path, interval and failure threshold come from the parameters (Reqs 2.4, 2.6)."""
+    """Path, interval and failure threshold come from the parameters."""
     for template, config, (_, port, path) in (
         (dev_frontend, get_dev_config(), FRONTEND),
         (prod_backend, get_prod_config(), BACKEND),
@@ -223,7 +223,7 @@ def test_health_check_uses_the_configured_path_interval_and_threshold(
 
 
 def test_custom_health_check_parameters_are_reflected_in_the_template() -> None:
-    """Changing the health parameters changes the target group (Req 2.6)."""
+    """Changing the health parameters changes the target group."""
     config = dataclasses.replace(
         get_dev_config(),
         health_check_interval_seconds=15,
@@ -242,12 +242,12 @@ def test_custom_health_check_parameters_are_reflected_in_the_template() -> None:
 
 
 # ----------------------------------------------------------------------
-# Reqs 9.1, 9.6: dedicated log group with parameterized retention
+# dedicated log group with parameterized retention
 # ----------------------------------------------------------------------
 def test_logs_go_to_a_dedicated_log_group_per_component_and_environment(
     dev_frontend: Template, prod_backend: Template
 ) -> None:
-    """Naming convention and retention of the component log group (Reqs 9.1, 9.6)."""
+    """Naming convention and retention of the component log group."""
     for template, config, component in (
         (dev_frontend, get_dev_config(), FRONTEND[0]),
         (prod_backend, get_prod_config(), BACKEND[0]),
@@ -266,7 +266,7 @@ def test_logs_go_to_a_dedicated_log_group_per_component_and_environment(
 
 
 def test_log_retention_resolves_to_the_next_supported_value() -> None:
-    """Arbitrary day counts are translated without losing information (Req 9.6)."""
+    """Arbitrary day counts are translated without losing information."""
     assert resolve_log_retention(7) is logs.RetentionDays.ONE_WEEK
     assert resolve_log_retention(30) is logs.RetentionDays.ONE_MONTH
     # 10 days is not an admitted value: the next one above is kept.
@@ -274,13 +274,13 @@ def test_log_retention_resolves_to_the_next_supported_value() -> None:
 
 
 # ----------------------------------------------------------------------
-# Reqs 8.1, 8.2: minimal identity and secrets by ARN
+# minimal identity and secrets by ARN
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", ["dev_frontend", "prod_backend"])
 def test_task_role_is_dedicated_and_without_broad_managed_policies(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """Task role of the component itself and without broad policies (Req 8.1)."""
+    """Task role of the component itself and without broad policies."""
     template: Template = request.getfixturevalue(fixture_name)
 
     roles = template.find_resources("AWS::IAM::Role")
@@ -304,7 +304,7 @@ def test_task_role_is_dedicated_and_without_broad_managed_policies(
 def test_secrets_are_injected_by_reference_and_never_as_environment_values(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """The secret is injected by ARN, not by value (Req 8.2)."""
+    """The secret is injected by ARN, not by value."""
     template: Template = request.getfixturevalue(fixture_name)
 
     container = _container(template)
@@ -320,7 +320,7 @@ def test_secrets_are_injected_by_reference_and_never_as_environment_values(
 
 
 # ----------------------------------------------------------------------
-# Reqs 8.1, 8.2, 13.3: `secrets` as the single injection mechanism for
+# secrets` as the single injection mechanism for
 # Secrets_Manager and Parameter_Store at the same time
 # ----------------------------------------------------------------------
 def _synth_mixed_injection(
@@ -335,7 +335,7 @@ def _synth_mixed_injection(
     from Secrets_Manager and the non-sensitive per-Environment values from
     Parameter_Store parameters under ``/{project}/{environment}/``, all through
     the same ``secrets`` mapping, while ``environment`` keeps only the
-    structural literals (Reqs 8.2, 13.3).
+    structural literals.
 
     Each parameter is created with a sentinel value so the assertions can prove
     the value never reaches the container definition: only the ARN does.
@@ -355,7 +355,7 @@ def _synth_mixed_injection(
         variable: ssm.StringParameter(
             stack,
             variable.title().replace("_", ""),
-            parameter_name=f"/{config.project}/{config.env_name}/{key}",
+            parameter_name=environment_path_prefix(config.project, config.env_name) + key,
             string_value=_sentinel(variable),
         )
         for variable, key in PARAMETER_STORE_VARIABLES.items()
@@ -440,7 +440,7 @@ def test_both_configuration_sources_are_injected_only_through_secrets_by_arn(
     component: tuple[str, int, str],
     request: pytest.FixtureRequest,
 ) -> None:
-    """Secrets_Manager and Parameter_Store share the same ``secrets`` field (Req 13.3)."""
+    """Secrets_Manager and Parameter_Store share the same ``secrets`` field."""
     template: Template = request.getfixturevalue(fixture_name)
     container = _container(template)
 
@@ -463,18 +463,18 @@ def test_both_configuration_sources_are_injected_only_through_secrets_by_arn(
             "AWS::SSM::Parameter"
         ).items()
     }
-    prefix = f"/{config.project}/{config.env_name}/"
+    prefix = environment_path_prefix(config.project, config.env_name)
 
     for variable, key in PARAMETER_STORE_VARIABLES.items():
         value_from = secrets[variable]
         rendered = _serialized(value_from)
         # The reference is built as a Parameter_Store ARN, resolved by the ECS
-        # agent at task start (Reqs 13.1, 13.3).
+        # agent at task start.
         assert ":ssm:" in rendered, variable
         assert "parameter" in rendered, variable
 
         # And it points at the parameter of this Environment's path, not at any
-        # other one (Reqs 13.1, 13.5).
+        # other one.
         referenced = [
             parameter_names[part["Ref"]]
             for part in value_from["Fn::Join"][1]
@@ -487,7 +487,7 @@ def test_both_configuration_sources_are_injected_only_through_secrets_by_arn(
 def test_no_injected_value_reaches_the_container_definition(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """Only ARNs travel in the task definition, never the values (Reqs 8.2, 13.3)."""
+    """Only ARNs travel in the task definition, never the values."""
     template: Template = request.getfixturevalue(fixture_name)
 
     task_definition = _serialized(
@@ -509,7 +509,7 @@ def test_no_injected_value_reaches_the_container_definition(
 def test_execution_role_reads_only_the_referenced_parameter_arns(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """The parameter grant is scoped to the referenced ARNs and nothing broader (Req 8.1)."""
+    """The parameter grant is scoped to the referenced ARNs and nothing broader."""
     template: Template = request.getfixturevalue(fixture_name)
 
     secrets = {
@@ -542,7 +542,7 @@ def test_execution_role_reads_only_the_referenced_parameter_arns(
         granted_arns.add(rendered)
 
     # Nothing broader and nothing extra: the granted ARNs are exactly the ones
-    # referenced by the container definition (Reqs 8.1, 13.5).
+    # referenced by the container definition.
     assert granted_arns == referenced_arns
 
 
@@ -550,7 +550,7 @@ def test_execution_role_reads_only_the_referenced_parameter_arns(
 def test_task_role_receives_no_parameter_permission_from_the_construct(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """Resolving ``secrets`` is the execution role's job, not the task role's (Req 8.1)."""
+    """Resolving ``secrets`` is the execution role's job, not the task role's."""
     template: Template = request.getfixturevalue(fixture_name)
 
     for statement in _role_statements(template, "-task"):
@@ -564,7 +564,7 @@ def test_environment_keeps_only_the_literals_passed_by_the_caller(
     component: tuple[str, int, str],
     request: pytest.FixtureRequest,
 ) -> None:
-    """``Environment`` holds the structural literals and nothing else (Req 13.3)."""
+    """``Environment`` holds the structural literals and nothing else."""
     template: Template = request.getfixturevalue(fixture_name)
     _, container_port, _ = component
 
@@ -578,7 +578,7 @@ def test_environment_keeps_only_the_literals_passed_by_the_caller(
 
 
 def test_a_variable_declared_as_literal_and_as_reference_is_rejected() -> None:
-    """A name in both ``environment`` and ``secrets`` fails at synthesis (Req 6.9)."""
+    """A name in both ``environment`` and ``secrets`` fails at synthesis."""
     config = get_dev_config()
     app = App()
     stack = Stack(app, "Duplicate", env={"account": TEST_ACCOUNT, "region": config.region})
@@ -588,7 +588,8 @@ def test_a_variable_declared_as_literal_and_as_reference_is_rejected() -> None:
     parameter = ssm.StringParameter(
         stack,
         "AwsRegion",
-        parameter_name=f"/{config.project}/{config.env_name}/aws-region",
+        parameter_name=environment_path_prefix(config.project, config.env_name)
+        + "region",
         string_value=config.region,
     )
 

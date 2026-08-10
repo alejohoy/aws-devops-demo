@@ -1,24 +1,24 @@
-"""Networking and isolation stack (Req 1).
+"""Networking and isolation stack.
 
-Provisions an independent VPC per Environment (Req 1.7) with three subnet tiers
-across at least 2 availability zones (Req 1.1):
+Provisions an independent VPC per Environment with three subnet tiers
+across at least 2 availability zones:
 
 - ``public``: only components directly exposed to the internet (the ALB and, in
-  ``nat`` mode, the NAT gateways) — Req 1.6.
-- ``app``: Frontend and Backend_API ECS tasks, without public IPs — Reqs 1.3, 1.5.
-- ``data``: the Database, with no inbound or outbound internet route — Req 1.2.
+  ``nat`` mode, the NAT gateways).
+- ``app``: Frontend and Backend_API ECS tasks, without public IPs.
+- ``data``: the Database, with no inbound or outbound internet route.
 
 Internet egress from the private subnets is selectable through the Environment
-configuration (``egress_mode``, Req 1.5):
+configuration (``egress_mode``):
 
 - ``nat``: N NAT gateways in the public subnets (count parameterized).
 - ``endpoints``: no NAT; interface VPC endpoints (ECR api/dkr, CloudWatch Logs,
   Secrets Manager) plus the S3 gateway endpoint.
 
 Security groups deny all ingress by default, and rules between internal
-components reference security groups instead of open IP ranges (Req 1.4). The
+components reference security groups instead of open IP ranges. The
 only group with ingress from the internet is the load balancer's, on the HTTP
-and HTTPS ports (Req 1.6).
+and HTTPS ports.
 """
 
 from aws_cdk import Environment, Stack
@@ -27,7 +27,7 @@ from constructs import Construct
 
 from config.environments import EnvironmentConfig
 
-#: Component ports (Reqs 1.2, 1.3, 1.6).
+#: Component ports.
 HTTP_PORT = 80
 HTTPS_PORT = 443
 FRONTEND_PORT = 3000
@@ -39,7 +39,7 @@ PUBLIC_SUBNET_GROUP = "public"
 APP_SUBNET_GROUP = "app"
 DATA_SUBNET_GROUP = "data"
 
-#: NAT-less egress mode, based on VPC endpoints (Req 1.5).
+#: NAT-less egress mode, based on VPC endpoints.
 EGRESS_MODE_ENDPOINTS = "endpoints"
 
 
@@ -48,7 +48,7 @@ class NetworkStack(Stack):
 
     Exposes the VPC, the subnet selections and the four security groups as
     public attributes, so the database and compute stacks consume them without
-    duplicating configuration (Req 6.3).
+    duplicating configuration.
     """
 
     def __init__(
@@ -100,7 +100,7 @@ class NetworkStack(Stack):
 
         In ``endpoints`` mode the application tier is provisioned as isolated
         subnets (no NAT, no internet route): the required egress is served by
-        VPC endpoints (Req 1.5).
+        VPC endpoints.
         """
         app_subnet_type = (
             ec2.SubnetType.PRIVATE_WITH_EGRESS
@@ -142,10 +142,10 @@ class NetworkStack(Stack):
     ) -> tuple[
         ec2.SecurityGroup, ec2.SecurityGroup, ec2.SecurityGroup, ec2.SecurityGroup
     ]:
-        """Create the Environment's four security groups (Reqs 1.2–1.4, 1.6)."""
+        """Create the Environment's four security groups."""
         prefix = f"{self.config.project}-{self.config.env_name}"
 
-        # Load balancer: the only component with ingress from the internet (Req 1.6).
+        # Load balancer: the only component with ingress from the internet.
         alb_sg = ec2.SecurityGroup(
             self,
             "AlbSecurityGroup",
@@ -165,7 +165,7 @@ class NetworkStack(Stack):
             description="HTTPS from the internet",
         )
 
-        # Frontend: accepts traffic from the ALB only (Reqs 1.3, 1.4).
+        # Frontend: accepts traffic from the ALB only.
         frontend_sg = ec2.SecurityGroup(
             self,
             "FrontendSecurityGroup",
@@ -180,7 +180,7 @@ class NetworkStack(Stack):
             description="Frontend SSR from the load balancer",
         )
 
-        # Backend_API: accepts traffic from the ALB only (Reqs 1.3, 1.4).
+        # Backend_API: accepts traffic from the ALB only.
         backend_sg = ec2.SecurityGroup(
             self,
             "BackendSecurityGroup",
@@ -195,7 +195,7 @@ class NetworkStack(Stack):
             description="Backend API from the load balancer",
         )
 
-        # Database: accepts traffic from the Backend_API only (Reqs 1.2, 1.4).
+        # Database: accepts traffic from the Backend_API only.
         database_sg = ec2.SecurityGroup(
             self,
             "DatabaseSecurityGroup",
@@ -216,10 +216,10 @@ class NetworkStack(Stack):
     # NAT-less egress: VPC endpoints
     # ------------------------------------------------------------------
     def _create_vpc_endpoints(self) -> ec2.SecurityGroup:
-        """Create the VPC endpoints of ``endpoints`` mode (Req 1.5).
+        """Create the VPC endpoints of ``endpoints`` mode.
 
         The interface endpoints live in the application tier and accept HTTPS
-        only from the Frontend and Backend_API security groups (Req 1.4).
+        only from the Frontend and Backend_API security groups.
         """
         prefix = f"{self.config.project}-{self.config.env_name}"
 
@@ -255,7 +255,7 @@ class NetworkStack(Stack):
                 security_groups=[endpoints_sg],
                 private_dns_enabled=True,
                 # No automatic rule from the VPC CIDR: ingress is granted only
-                # by security group reference (Req 1.4).
+                # by security group reference.
                 open=False,
             )
 

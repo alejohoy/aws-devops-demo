@@ -6,8 +6,6 @@
 # operation is not executed.
 """Property 6: every invalid token is rejected with 401 without running the operation.
 
-**Validates: Requirements 5.4**
-
 Tokens are generated invalid *by construction*: each example is labelled with
 its invalidity category (malformed, signature from another issuer, altered
 signature, expired, without ``exp``, issuer from another Environment, audience
@@ -218,7 +216,7 @@ def invalid_tokens(draw) -> tuple[str, str]:
 def test_property_6_invalid_token_rejected_without_running_the_operation(
     case: tuple[str, str],
 ) -> None:
-    """Every invalid token produces a 401 and the operation is not run (Req 5.4)."""
+    """Every invalid token produces a 401 and the operation is not run."""
     category, token = case
     event(f"invalid token category: {category}")
     EXECUTED_OPERATIONS.clear()

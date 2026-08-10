@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the architecture provisioned by the IaC in this repository and the decisions behind it, including the alternatives considered and their cost and scalability trade-offs (Reqs 11.1, 11.3).
+This document describes the architecture provisioned by the IaC in this repository and the decisions behind it, including the alternatives considered and their cost and scalability trade-offs.
 
 Everything described here is implemented in `infra/`: the 6 stacks under `infra/stacks/`, the reusable construct `infra/app_constructs/ecs_web_service.py` and the assembly in `infra/app.py`. The only point of variation between Environments is `infra/config/environments.py`.
 
@@ -31,7 +31,7 @@ Every Environment instantiates the same 6 CloudFormation stacks, named `{project
 | `repository` | 2 ECR repositories (`backend-api`, `frontend`) with scan on push and a lifecycle policy | — |
 | `auth` | Cognito User Pool + public App Client (SRP) | — |
 | `database` | RDS PostgreSQL 16 instance in isolated subnets, secret in Secrets Manager | `network` |
-| `compute` | ECS cluster, ALB, ACM certificate, Route 53 records, 2 Fargate services and the Environment's Parameter Store parameters under `/{project}/{environment}/` | `network`, `repository`, `auth`, `database` |
+| `compute` | ECS cluster, ALB, ACM certificate, Route 53 records, 2 Fargate services and the Environment's Parameter Store parameters under `/config/{project}/{environment}/` | `network`, `repository`, `auth`, `database` |
 | `observability` | SNS topic with an email subscription and 4 CloudWatch alarms | `compute`, `database` |
 
 Dependencies are resolved by passing construct objects between stacks; CloudFormation materializes them as exports/imports and derives the deployment order from them.
@@ -67,7 +67,7 @@ CIDRs do not overlap across Environments (dev `10.0.0.0/16`, prod `10.1.0.0/16`)
 4. On every request the Frontend calls `GET /api/status` on the Backend_API through the public entry point it receives in `BACKEND_API_URL` (delivered from Parameter Store, see flow 7), and renders the result server side.
 5. The Backend_API opens a PostgreSQL connection to port 5432 on the RDS instance, whose security group only accepts traffic from `sg-backend`, and runs a real query to confirm connectivity.
 6. For `GET /api/protected`, the Backend_API validates the JWT signature against the JWKS of its own Environment's User Pool. A token from another Environment, an expired token or a malformed one is rejected with 401.
-7. All externalized configuration reaches the containers through a single mechanism: the `secrets` field of the container definition, which carries **references by ARN and never values**. Database credentials point at the Secrets Manager secret, and the Environment's non-sensitive values (`BACKEND_API_URL`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `AWS_REGION`) point at the Parameter Store parameters the `compute` stack creates under `/{project}/{environment}/`. Neither kind of value appears in the template or in the repository.
+7. All externalized configuration reaches the containers through a single mechanism: the `secrets` field of the container definition, which carries **references by ARN and never values**. Database credentials point at the Secrets Manager secret, and the Environment's non-sensitive values (`BACKEND_API_URL`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `AWS_REGION`) point at the Parameter Store parameters the `compute` stack creates under `/config/{project}/{environment}/`. Neither kind of value appears in the template or in the repository.
 8. The ECS agent resolves those references when the task starts and presents them to the container as ordinary environment variables. From the container's point of view both sources look identical, so the Sample_Application makes no AWS SDK call to read its configuration; synthesis reads no parameter value either, which keeps `cdk synth` free of AWS credentials. Only `ENVIRONMENT`, `PORT` (Frontend) and `DB_SECRET_NAME` (Backend_API) stay literal in the template, because they are structural rather than operator-tunable. Changing a parameter value and restarting the tasks applies it with no IaC deployment ([procedure](deployment-strategy.md#changing-a-non-sensitive-configuration-value)).
 9. GitHub Actions assumes a dedicated per-Environment IAM role through OIDC, pushes images tagged with the commit SHA to that Environment's ECR repositories and runs `cdk deploy`.
 10. Services send stdout/stderr through the `awslogs` driver to one log group per component (`/{project}/{environment}/{component}`), which makes it possible to filter by component and by Environment. CloudWatch alarms notify the Environment's SNS topic.
@@ -84,7 +84,7 @@ ECS is a constraint of the assignment; the actual decision is the capacity mode.
 |---|---|---|---|
 | **Fargate** (chosen) | ~USD 9 per 0.25 vCPU/512 MiB task running continuously; no free tier | Scales per task, in seconds, with no idle capacity to manage | — |
 | ECS on EC2 (`t4g.micro`/`t2.micro`) | Eligible for the EC2 Free Tier for 12 months; after that, similar or higher cost because of reserved capacity | Requires scaling two planes: tasks and cluster capacity (ASG, capacity providers) | The savings depend on a temporary Free Tier and in exchange add OS patching, AMI management and instance draining: operational load that adds nothing to what the evaluation demonstrates |
-| App Runner | Per vCPU/GB pricing with scale-to-zero compute | Very simple, but opinionated | It does not allow the network and security group control that Req 1 demands, nor a shared ALB with path-based routing |
+| App Runner | Per vCPU/GB pricing with scale-to-zero compute | Very simple, but opinionated | It does not allow the network and security group control, nor a shared ALB with path-based routing |
 | Lambda + API Gateway | Near-zero cost at rest, with a permanent Free Tier | Excellent for APIs with irregular traffic | The Next.js SSR Frontend with a persistent process and the sustained PostgreSQL connection fit poorly with the invocation model and cold starts |
 
 **Accepted trade-off**: Fargate has no free tier, so continuously running tasks are the Environment's second fixed cost after NAT and ALB. This is offset with minimum sizes and `desired_count=1` in dev; the justification with estimated cost is in [`costs.md`](costs.md).
@@ -100,7 +100,7 @@ ECS is a constraint of the assignment; the actual decision is the capacity mode.
 | **RDS PostgreSQL `db.t4g.micro`** (chosen) | Eligible for the RDS Free Tier (750 h/month of a t4g.micro instance and 20 GiB for 12 months) | Scales vertically by changing the instance class; read replicas if read scaling is needed | — |
 | Aurora Serverless v2 | Billed per ACU-hour with no Free Tier: with the usual 0.5 ACU minimum capacity, on the order of USD 40/month for compute alone | Automatically scales compute with load; distributed and more durable storage | The base cost is several times that of the chosen instance, for a demo workload that does not need database elasticity |
 | Provisioned Aurora PostgreSQL | No Free Tier; a more expensive instance than the RDS equivalent | Better performance and faster failover | Same cost argument, with no observable benefit for this workload |
-| DynamoDB | Permanent Free Tier and very cheap on demand | Scales practically without limit | It is not relational: it fails Req 4.1 and the `SELECT 1` the application uses to prove connectivity |
+| DynamoDB | Permanent Free Tier and very cheap on demand | Scales practically without limit | It is not relational: the `SELECT 1` the application uses to prove connectivity |
 | Self-managed PostgreSQL on EC2 | Only the instance cost | Same as RDS but manual | Backups, patching, encryption and Multi-AZ would become our own work; that is exactly what a managed service removes |
 
 **Accepted trade-off**: a single instance in dev means an AZ failover leaves the Environment without a database. That is acceptable in a development Environment, and `db_multi_az` is parameterized: prod enables it (roughly double the database compute cost) without changing a line of IaC.
@@ -183,7 +183,7 @@ Validation in `infra/config/validation.py` runs before the first stack is instan
 
 ## Cross-cutting security
 
-- **Least privilege**: each component has its own task role and execution role per Environment, created with no permissions and no broad managed policies. The permissions that are added target specific resources: the Environment's ECR repository, the component's log group, the injected secret and the Environment's own `/{project}/{environment}/*` Parameter Store prefix, which no other Environment's pattern matches.
+- **Least privilege**: each component has its own task role and execution role per Environment, created with no permissions and no broad managed policies. The permissions that are added target specific resources: the Environment's ECR repository, the component's log group, the injected secret and the Environment's own `/config/{project}/{environment}/*` Parameter Store prefix, which no other Environment's pattern matches.
 - **Secrets**: database credentials are generated by Secrets Manager and injected by ARN. The template only contains the reference; outputs publish the secret ARN and the instance endpoint, never a username or password. The Backend_API also receives `DB_SECRET_NAME` so it can identify the secret in its startup logs without exposing its value. Parameter Store carries non-sensitive configuration only: every parameter is a plain `String`, never a `SecureString`.
 - **Fail-fast startup**: if the secret is not accessible or is incomplete, the Backend_API logs the secret name and exits with a non-zero code instead of starting in a degraded state.
 - **Encryption**: at rest in RDS (always) and in the ECR repositories (service-managed AES-256); in transit with TLS 1.2 or higher at the public entry point, with a 301 redirect from HTTP.

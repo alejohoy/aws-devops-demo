@@ -1,4 +1,4 @@
-"""Container registry stack: per-Environment ECR repositories (Req 7.6).
+"""Container registry stack: per-Environment ECR repositories.
 
 Each Environment owns its own pair of ECR repositories (``backend-api`` and
 ``frontend``) where the CI_CD_Pipeline publishes images tagged with the commit
@@ -27,7 +27,7 @@ PROD_ENV_NAME = "prod"
 
 
 class RepositoryStack(Stack):
-    """Sample_Application ECR repositories for one Environment (Req 7.6)."""
+    """Sample_Application ECR repositories for one Environment."""
 
     def __init__(
         self,
@@ -37,7 +37,7 @@ class RepositoryStack(Stack):
         config: EnvironmentConfig,
         **kwargs,
     ) -> None:
-        # {project}-{environment}-{domain} naming convention (Req 6.8).
+        # {project}-{environment}-{domain} naming convention.
         kwargs.setdefault("stack_name", f"{config.project}-{config.env_name}-repository")
         kwargs.setdefault(
             "env",
@@ -53,8 +53,7 @@ class RepositoryStack(Stack):
 
         # In prod the images are kept after the stack is destroyed so a previous
         # version can be audited or redeployed; in every other Environment they
-        # are deleted (contents included) to avoid leaving residual cost
-        # (Req 12.6).
+        # are deleted (contents included) to avoid leaving residual cost.
         is_prod = config.env_name == PROD_ENV_NAME
         removal_policy = RemovalPolicy.RETAIN if is_prod else RemovalPolicy.DESTROY
 
@@ -72,8 +71,8 @@ class RepositoryStack(Stack):
         )
 
         # The URIs are published as outputs so the CI_CD_Pipeline knows where to
-        # push each image without hardcoding it (Req 7.7). They contain no
-        # sensitive information (Reqs 4.4, 8.2).
+        # push each image without hardcoding it. They contain no
+        # sensitive information.
         CfnOutput(
             self,
             "BackendRepositoryUri",
@@ -97,17 +96,16 @@ class RepositoryStack(Stack):
         removal_policy: RemovalPolicy,
         empty_on_delete: bool,
     ) -> ecr.Repository:
-        """Create an ECR repository with scan-on-push and lifecycle rules (Req 7.6)."""
+        """Create an ECR repository with scan-on-push and lifecycle rules."""
         return ecr.Repository(
             self,
             construct_id,
             # {project}/{environment}/{component} naming convention:
-            # independent repositories per Environment (Reqs 6.8, 7.6).
+            # independent repositories per Environment.
             repository_name=f"{self.config.project}/{self.config.env_name}/{component}",
             image_scan_on_push=True,
             # Mutable tags: the CI_CD_Pipeline tags with the commit SHA and must
-            # be able to retry publishing the same build without failing
-            # (Reqs 7.7, 7.8).
+            # be able to retry publishing the same build without failing.
             image_tag_mutability=ecr.TagMutability.MUTABLE,
             # Encryption at rest with AES-256 managed by ECR (the service
             # default, which is why CDK omits it from the template).
@@ -124,7 +122,7 @@ class RepositoryStack(Stack):
                     max_image_age=Duration.days(UNTAGGED_IMAGE_EXPIRATION_DAYS),
                 ),
                 # The last N tagged images are kept to allow a rollback to the
-                # previous tag (procedure of Req 10.7).
+                # previous tag.
                 ecr.LifecycleRule(
                     rule_priority=2,
                     description=f"Keep only the latest {MAX_TAGGED_IMAGES} images",

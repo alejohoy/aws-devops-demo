@@ -4,8 +4,6 @@
 # `Environment` value matches the Environment name from the configuration.
 """Property 5: Complete resource tagging.
 
-**Validates: Requirements 8.7**
-
 Consumes the same strategy and the same memoized synthesis as properties 3 and 4
 (:mod:`tests.properties.synthesized_templates`), so each generated Environment
 configuration is synthesized only once for the three template properties.
@@ -57,8 +55,7 @@ TAG_MAP_PROPERTIES = {
     "AWS::Cognito::UserPool": "UserPoolTags",
 }
 
-#: Resource types that CloudFormation does not allow to be tagged, so Req 8.7
-#: ("100% of the resources that support tags") does not apply to them. Each
+#: Resource types that CloudFormation does not allow to be tagged. Each
 #: entry is justified individually; the exclusion only applies when the resource
 #: declares no tag container at all (see ``_tag_container``).
 #:
@@ -173,7 +170,7 @@ def _iter_taggable_resources(
 def test_property_5_every_taggable_resource_has_project_and_environment_tags(
     config: EnvironmentConfig,
 ) -> None:
-    """Every taggable resource carries ``Project`` and ``Environment`` (Req 8.7)."""
+    """Every taggable resource carries ``Project`` and ``Environment``."""
     env = synthesize_environment(config)
 
     verified_types: set[str] = set()

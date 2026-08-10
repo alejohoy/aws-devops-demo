@@ -1,9 +1,5 @@
 """Tests for the Backend_API configuration loading and fail-fast startup.
 
-Covers Requirements 2.2 (DB credentials obtained at runtime from the secret
-injected by ECS, with no values in the code) and 8.3 (if the required secret is
-not accessible at startup, the process fails logging the secret name and never
-its value).
 """
 
 from __future__ import annotations
@@ -99,7 +95,7 @@ def test_local_development_without_secret_uses_defaults() -> None:
 def test_incomplete_secret_is_inaccessible(
     missing_field: str, expected_in_reason: str
 ) -> None:
-    """A missing required field makes the secret inaccessible (Req 8.3)."""
+    """A missing required field makes the secret inaccessible."""
     secret = {
         "username": "appuser",
         "password": SECRET_PASSWORD,
@@ -152,7 +148,7 @@ def test_non_numeric_port_is_inaccessible() -> None:
 
 
 def test_startup_exits_with_a_non_zero_code(caplog) -> None:
-    """Without the required secret the startup fails and logs its name (Req 8.3)."""
+    """Without the required secret the startup fails and logs its name."""
     environment = {"DB_SECRET_NAME": "awsdemo-dev-db-credentials"}
 
     with caplog.at_level(logging.ERROR, logger="backend_api.config"):
@@ -182,7 +178,7 @@ def test_the_password_does_not_appear_in_the_representation() -> None:
 
 
 def test_database_uses_the_environment_configuration(monkeypatch) -> None:
-    """DB access derives its parameters from the configuration (Req 2.2)."""
+    """DB access derives its parameters from the configuration."""
     environment = _deployed_environment()
     for key, value in environment.items():
         monkeypatch.setenv(key, value)

@@ -86,8 +86,8 @@ STACK_DOMAINS = (
 ACCOUNT = "123456789012"
 REGION = "us-east-1"
 
-#: Generated Environment names. Includes "prod" (invariants of Reqs 4.3, 4.6
-#: and the snapshot removal policy) and non-production Environments.
+#: Generated Environment names. Includes "prod"
+#: and non-production Environments.
 ENV_NAMES = ("dev", "prod", "staging")
 
 #: CIDR per Environment: validating a single Environment does not check
@@ -98,16 +98,16 @@ ENV_CIDRS = {
     "staging": "10.2.0.0/16",
 }
 
-#: Internet egress: coherent mode and number of NAT gateways (Req 1.5).
+#: Internet egress: coherent mode and number of NAT gateways.
 EGRESS_CHOICES = (("nat", 1), ("nat", 2), ("endpoints", 0))
 
-#: Instance counts (backend, frontend), always >= 1 (Reqs 2.5, 2.7).
+#: Instance counts (backend, frontend), always >= 1.
 DESIRED_COUNT_CHOICES = ((1, 1), (2, 3))
 
-#: Route 53 hosted zone used when the Environment declares a domain (Req 3.2).
+#: Route 53 hosted zone used when the Environment declares a domain.
 HOSTED_ZONE_ID = "Z0123456789ABCDEFGHIJ"
 
-#: Notification channel for the alarms (Req 9.5).
+#: Notification channel for the alarms.
 ALERT_EMAIL = "operations@example.com"
 
 
@@ -130,8 +130,8 @@ class SynthesizedEnvironment:
 def valid_env_configs(draw: st.DrawFn) -> EnvironmentConfig:
     """Generates valid, synthesizable Environment configurations.
 
-    Every configuration is normalized (prod invariants, Req 4.6) and validated
-    (Reqs 1.5, 1.7, 2.6, 2.7, 4.3) before being returned, so that the
+    Every configuration is normalized (prod invariants) and validated
+    before being returned, so that the
     properties consuming it only observe the space of valid configurations.
     """
     env_name = draw(st.sampled_from(ENV_NAMES))
@@ -152,7 +152,7 @@ def valid_env_configs(draw: st.DrawFn) -> EnvironmentConfig:
             nat_gateways=nat_gateways,
             backend_desired_count=backend_count,
             frontend_desired_count=frontend_count,
-            # Backup retention at the legal minimum of the Environment (Req 4.3).
+            # Backup retention at the legal minimum of the Environment.
             db_backup_retention_days=7 if is_prod else 1,
             db_instance_class="db.t4g.small" if is_prod else "db.t4g.micro",
             db_multi_az=multi_az,
@@ -180,7 +180,7 @@ def synthesize_environment(config: EnvironmentConfig) -> SynthesizedEnvironment:
 
     The fact that this function does not raise for any generated configuration
     implicitly verifies that every valid configuration synthesizes without
-    errors (Req 6.2).
+    errors.
     """
     app = App()
     stacks = create_environment_stacks(app, config)

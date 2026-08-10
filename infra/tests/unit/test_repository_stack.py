@@ -2,7 +2,7 @@
 
 They synthesize ``RepositoryStack`` for the dev and prod Environments and verify
 with ``aws_cdk.assertions`` that each Environment provisions its own
-Container_Registry (Req 7.6):
+Container_Registry:
 
 - exactly 2 ECR repositories per Environment (``backend-api`` and ``frontend``);
 - image scanning on push enabled in both repositories;
@@ -68,7 +68,7 @@ def _lifecycle_rules(resource: dict) -> list[dict]:
 
 
 # ----------------------------------------------------------------------
-# Req 7.6: two repositories per Environment with per-Environment naming
+# two repositories per Environment with per-Environment naming
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize(("env_name", "config"), [("dev", get_dev_config()), ("prod", get_prod_config())])
 def test_each_environment_provisions_two_named_repositories(
@@ -77,7 +77,7 @@ def test_each_environment_provisions_two_named_repositories(
     dev_template: Template,
     prod_template: Template,
 ) -> None:
-    """Each Environment creates a repository per component with its own name (Req 7.6)."""
+    """Each Environment creates a repository per component with its own name."""
     template = dev_template if env_name == "dev" else prod_template
 
     template.resource_count_is("AWS::ECR::Repository", 2)
@@ -89,7 +89,7 @@ def test_each_environment_provisions_two_named_repositories(
 def test_repository_names_do_not_collide_between_environments(
     dev_template: Template, prod_template: Template
 ) -> None:
-    """The dev and prod repositories are independent (Req 7.6)."""
+    """The dev and prod repositories are independent."""
     dev_names = set(_repositories_by_name(dev_template))
     prod_names = set(_repositories_by_name(prod_template))
 
@@ -97,13 +97,13 @@ def test_repository_names_do_not_collide_between_environments(
 
 
 # ----------------------------------------------------------------------
-# Req 7.6: image scanning on push
+# image scanning on push
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("env_name", ["dev", "prod"])
 def test_all_repositories_scan_images_on_push(
     env_name: str, dev_template: Template, prod_template: Template
 ) -> None:
-    """Both repositories enable image scanning on push (Req 7.6)."""
+    """Both repositories enable image scanning on push."""
     template = dev_template if env_name == "dev" else prod_template
 
     repositories = _repositories_by_name(template)
@@ -115,13 +115,13 @@ def test_all_repositories_scan_images_on_push(
 
 
 # ----------------------------------------------------------------------
-# Req 7.6: lifecycle policy
+# lifecycle policy
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("env_name", ["dev", "prod"])
 def test_all_repositories_declare_lifecycle_policy(
     env_name: str, dev_template: Template, prod_template: Template
 ) -> None:
-    """Each repository expires untagged images and bounds the tagged ones (Req 7.6)."""
+    """Each repository expires untagged images and bounds the tagged ones."""
     template = dev_template if env_name == "dev" else prod_template
 
     repositories = _repositories_by_name(template)
@@ -144,7 +144,7 @@ def test_all_repositories_declare_lifecycle_policy(
 
 
 # ----------------------------------------------------------------------
-# Reqs 7.6, 7.7: URIs published as outputs per Environment
+# URIs published as outputs per Environment
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize(("env_name", "config"), [("dev", get_dev_config()), ("prod", get_prod_config())])
 def test_repository_uris_are_exported_per_environment(
@@ -153,7 +153,7 @@ def test_repository_uris_are_exported_per_environment(
     dev_template: Template,
     prod_template: Template,
 ) -> None:
-    """The URIs are exported with per-Environment names for the CI_CD_Pipeline (Req 7.6)."""
+    """The URIs are exported with per-Environment names for the CI_CD_Pipeline."""
     template = dev_template if env_name == "dev" else prod_template
     prefix = f"{config.project}-{config.env_name}"
 

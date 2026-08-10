@@ -6,9 +6,7 @@
 # value is respected.
 """Property 2: production invariants after normalization.
 
-**Validates: Requirements 4.3, 4.6**
-
-The 7-day minimum retention in prod (Req 4.3) is guaranteed by *rejection* in
+The 7-day minimum retention in prod is guaranteed by *rejection* in
 ``validate_config`` (fail-fast), not by a silent adjustment in
 ``normalize_config``. The property is verified in both directions: a prod
 configuration with sufficient retention is accepted and satisfies both
@@ -30,7 +28,7 @@ from config.validation import (
     validate_config,
 )
 
-#: Minimum backup retention required in production (Req 4.3).
+#: Minimum backup retention required in production.
 PROD_MIN_RETENTION_DAYS = 7
 
 
@@ -85,14 +83,14 @@ def test_property_2_prod_invariants_after_normalization(config: EnvironmentConfi
 
     if is_prod:
         # Prod invariant applied by normalization, regardless of the input
-        # value (Req 4.6).
+        # value.
         assert normalized.db_deletion_protection is True
     else:
-        # Outside prod the input value is respected (Req 4.6).
+        # Outside prod the input value is respected.
         assert normalized.db_deletion_protection is original_deletion_protection
 
     # Rejection oracle: the only parameter that generation can push out of
-    # range is the backup retention (Req 4.3).
+    # range is the backup retention.
     retention_minimum = PROD_MIN_RETENTION_DAYS if is_prod else 1
     expected_rejected = original_retention < retention_minimum
 
@@ -110,7 +108,7 @@ def test_property_2_prod_invariants_after_normalization(config: EnvironmentConfi
     validate_config(normalized)
 
     if is_prod:
-        # Accepted prod configuration: both invariants hold (Reqs 4.3, 4.6).
+        # Accepted prod configuration: both invariants hold.
         assert normalized.db_deletion_protection is True
         assert normalized.db_backup_retention_days >= PROD_MIN_RETENTION_DAYS
     else:

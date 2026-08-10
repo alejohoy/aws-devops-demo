@@ -1,6 +1,6 @@
 # Cost estimate
 
-This document estimates the monthly cost in USD of each Environment of the solution, broken down by Infrastructure component (network, compute, database, authentication and observability), and records the justification for the components that have no AWS Free Tier eligible option (Reqs 12.4, 12.5).
+This document estimates the monthly cost in USD of each Environment of the solution, broken down by Infrastructure component (network, compute, database, authentication and observability), and records the justification for the components that have no AWS Free Tier eligible option.
 
 ## Pricing method and source
 
@@ -25,7 +25,7 @@ The estimates in this document cover the Infrastructure deployed by the IaC. The
 
 ## Billable resource inventory per Environment
 
-The values come from the per-Environment configuration (`infra/config/environments.py`), the single point of variation between Environments (Req 6.2).
+The values come from the per-Environment configuration (`infra/config/environments.py`), the single point of variation between Environments.
 
 | Resource | Source | `dev` (demo) | `prod` (production) |
 | --- | --- | --- | --- |
@@ -245,7 +245,7 @@ Cost of the full evaluation with both Environments running permanently: ≈ 299 
 
 ## AWS Free Tier effect on `dev`
 
-The `dev` defaults were chosen to fall within the Free Tier for every component where an eligible option exists (Req 12.1). In an account within its first 12 months, the cost of `dev` drops from 101.44 to ≈ 82 USD/month:
+The `dev` defaults were chosen to fall within the Free Tier for every component where an eligible option exists. In an account within its first 12 months, the cost of `dev` drops from 101.44 to ≈ 82 USD/month:
 
 | Component | Free Tier allowance | Monthly saving in `dev` |
 | --- | --- | --- |
@@ -261,7 +261,7 @@ The `dev` defaults were chosen to fall within the Free Tier for every component 
 
 Two caveats about these figures: the Free Tier applies per account, not per Environment, so if `dev` and `prod` share an account the discount is consumed only once; and the 12-month allowances disappear in older accounts, in which case the full 101.44 USD/month table applies.
 
-## Justification for components without a Free Tier option (Req 12.4)
+## Justification for components without a Free Tier option
 
 The following `dev` components have no Free Tier eligible alternative that meets the functional requirements. The justification for each selection and its estimated monthly cost is recorded below.
 
@@ -276,7 +276,7 @@ The following `dev` components have no Free Tier eligible alternative that meets
 
 - **Cost**: 32.85 (hourly) + 0.45 (10 GB processed) + 3.65 (its public IPv4) = 36.95 for the NAT; the rest of the network line is the two ALB IPv4 addresses.
 - **Why there is no Free Tier option**: NAT gateway is not part of the Free Tier and is the most expensive component of `dev`.
-- **Justification**: the ECS tasks live in private subnets without a public IP (Req 1.3) and need egress to pull images from ECR, write to CloudWatch Logs and resolve secrets. It is already at its minimum functional value: a single NAT gateway in `dev` (Req 12.3), versus 2 in `prod`.
+- **Justification**: the ECS tasks live in private subnets without a public IP  and need egress to pull images from ECR, write to CloudWatch Logs and resolve secrets. It is already at its minimum functional value: a single NAT gateway in `dev`, versus 2 in `prod`.
 - **Alternatives evaluated**:
   - `egress_mode="endpoints"`: removes the NAT and uses VPC endpoints (ECR api/dkr, CloudWatch Logs, Secrets Manager, plus the S3 gateway endpoint, which is free). The 4 interface endpoints across 2 AZs cost 8 × 730 h × 0.010 = 58.40 USD/month, more expensive than one NAT gateway. It is the right option when the goal is to remove every route to the internet, not when the goal is to reduce cost.
   - NAT instance on `t3.micro`: Free Tier eligible, but it shifts patching, high availability and the bandwidth ceiling onto the Operator.
@@ -286,16 +286,16 @@ The following `dev` components have no Free Tier eligible alternative that meets
 
 - **Cost**: 16.43 (hours) + 5.84 (1 LCU) + 7.30 (its 2 public IPv4 addresses, one per AZ) = 29.57 if the addresses are attributed to it; 22.27 without them.
 - **Why there is no Free Tier option**: Elastic Load Balancing load balancers are not part of the Free Tier.
-- **Justification**: the public entry point needs TLS termination with an ACM certificate, a 301 redirect from HTTP to HTTPS and path-based routing (`/api/*` to the Backend_API, everything else to the SSR Frontend). The design already uses **a single shared ALB** per Environment instead of one per service, which would double this cost. Rejected alternatives: API Gateway HTTP API (per-request billing, but a poorer fit for SSR and without equivalent target group health checks) and exposing the tasks with public IPs (that would break the network isolation of Req 1.3 and would not provide managed TLS).
+- **Justification**: the public entry point needs TLS termination with an ACM certificate, a 301 redirect from HTTP to HTTPS and path-based routing (`/api/*` to the Backend_API, everything else to the SSR Frontend). The design already uses **a single shared ALB** per Environment instead of one per service, which would double this cost. Rejected alternatives: API Gateway HTTP API (per-request billing, but a poorer fit for SSR and without equivalent target group health checks) and exposing the tasks with public IPs (that would not provide managed TLS).
 
 ### Other components without Free Tier (smaller amounts)
 
 | Component | Monthly cost in `dev` | Justification |
 | --- | --- | --- |
 | ALB public IPv4 addresses | 7.30 | Inherent to an `internet-facing` load balancer across 2 AZs; they are billed as long as a public entry point exists |
-| Secrets Manager (1 secret) | 0.41 | The Database credentials are generated and rotated outside the IaC (Req 4.4); storing them in Parameter Store `SecureString` (no cost) does not provide the native integration of `Credentials.from_generated_secret` with RDS nor ARN-based resolution in the container definition |
-| Route 53 hosted zone | 0.50 | Required for DNS validation of the ACM certificate and the Environment alias record (Req 3.2); queries against alias records pointing to the ALB are not billed |
-| CloudWatch alarms (5 metrics) | 0.50 | Free up to 10 alarms during the first 12 months; beyond that period, 0.50 USD is the cost of the alerting channel required by Reqs 9.3–9.5 |
+| Secrets Manager (1 secret) | 0.41 | The Database credentials are generated and rotated outside the IaC; storing them in Parameter Store `SecureString` (no cost) does not provide the native integration of `Credentials.from_generated_secret` with RDS nor ARN-based resolution in the container definition |
+| Route 53 hosted zone | 0.50 | Required for DNS validation of the ACM certificate and the Environment alias record; queries against alias records pointing to the ALB are not billed |
+| CloudWatch alarms (5 metrics) | 0.50 | Free up to 10 alarms during the first 12 months; beyond that period, 0.50 USD is the cost of the alerting channel |
 | Log ingestion and storage | 1.01 | Free up to 5 GB/month; the overage depends on the application log volume, not on the design |
 
 ## Cost reduction levers

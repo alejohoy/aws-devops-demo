@@ -5,27 +5,26 @@ repositories, authentication and database) for the dev and prod Environments and
 verify over the resulting template:
 
 - HTTPS listener on :443 with an ACM certificate and a security policy that does
-  not admit TLS earlier than 1.2 (Reqs 3.2, 8.4);
+  not admit TLS earlier than 1.2;
 - HTTP listener on :80 that answers with a permanent 301 redirect to the HTTPS
-  equivalent (Reqs 3.5, 8.5);
+  equivalent;
 - ``/api/*`` routing to the Backend_API target group and default route to the
-  Frontend one (Reqs 2.1, 3.1);
-- ``desired_count`` and health checks taken from the Environment configuration
-  (Reqs 2.5, 2.6);
-- circuit breaker with automatic rollback in both services (Reqs 10.4, 10.5);
+  Frontend one;
+- ``desired_count`` and health checks taken from the Environment configuration;
+- circuit breaker with automatic rollback in both services;
 - Database credentials injected by ARN in the container definition, never as a
-  value (Reqs 2.2, 8.2);
+  value;
 - cost defaults of the dev Environment: minimum Fargate CPU and memory, one task
-  per service and Container Insights disabled (Reqs 12.1, 12.3);
+  per service and Container Insights disabled;
 - per-Environment configuration delivery through Parameter_Store: one plain
   ``String`` parameter per documented key under ``/{project}/{environment}/``
   whose value comes from the Environment declaration or from a cross-stack
-  reference (Reqs 13.1, 13.2, 6.9), both containers referencing those parameters
+  reference, both containers referencing those parameters
   through ``Secrets[].ValueFrom`` while only ``ENVIRONMENT``, ``PORT`` and
-  ``DB_SECRET_NAME`` stay literal (Reqs 2.3, 3.3, 13.3), the task role reading
-  parameters only under its own Environment prefix (Req 13.5), no synth-time
-  lookup marker in any template (Req 13.4) and no Parameter_Store client
-  declared by the Sample_Application (Req 13.7).
+  ``DB_SECRET_NAME`` stay literal, the task role reading
+  parameters only under its own Environment prefix, no synth-time
+  lookup marker in any template and no Parameter_Store client
+  declared by the Sample_Application.
 """
 
 import dataclasses
@@ -37,7 +36,10 @@ from aws_cdk import App
 from aws_cdk.assertions import Template
 
 from app_constructs.ecs_web_service import MAX_HEALTHY_PERCENT, MIN_HEALTHY_PERCENT
-from app_constructs.environment_parameters import PARAMETER_KEYS
+from app_constructs.environment_parameters import (
+    PARAMETER_KEYS,
+    environment_path_prefix,
+)
 from config.environments import EnvironmentConfig, get_dev_config, get_prod_config
 from config.validation import normalize_config, validate_config
 from stacks.auth_stack import AuthStack
@@ -71,8 +73,8 @@ PARAMETER_TYPE = "AWS::SSM::Parameter"
 IAM_ROLE_TYPE = "AWS::IAM::Role"
 IAM_POLICY_TYPE = "AWS::IAM::Policy"
 
-#: Load balancer security policies that do not negotiate TLS earlier than 1.2
-#: (Reqs 3.2, 8.4). The policy name is the only evidence of the minimum TLS
+#: Load balancer security policies that do not negotiate TLS earlier than 1.2.
+#: The policy name is the only evidence of the minimum TLS
 #: version in the template.
 TLS_12_OR_HIGHER_POLICIES = frozenset(
     {
@@ -92,40 +94,39 @@ TLS_12_OR_HIGHER_POLICIES = frozenset(
 #: Name fragment of the credentials injected by secret.
 DB_PASSWORD_ENV = "DB_PASSWORD"
 
-#: Database credentials injected from Secrets_Manager (Reqs 2.2, 4.4, 8.2).
+#: Database credentials injected from Secrets_Manager.
 DB_SECRET_VARIABLES = ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", DB_PASSWORD_ENV)
 
-#: Per-Environment configuration the Backend_API receives from Parameter_Store
-#: (Reqs 2.3, 13.3).
+#: Per-Environment configuration the Backend_API receives from Parameter_Store.
 BACKEND_PARAMETER_VARIABLES = (
     "COGNITO_USER_POOL_ID",
     "COGNITO_CLIENT_ID",
     "AWS_REGION",
 )
 
-#: Per-Environment configuration the Frontend receives from Parameter_Store
-#: (Reqs 3.3, 13.3). It adds the public entry point it calls server-side.
+#: Per-Environment configuration the Frontend receives from Parameter_Store.
+#: It adds the public entry point it calls server-side.
 FRONTEND_PARAMETER_VARIABLES = ("BACKEND_API_URL", *BACKEND_PARAMETER_VARIABLES)
 
 #: Structural values that deliberately stay literal in ``Environment``: they are
-#: not Operator-tunable configuration (Reqs 13.3, 13.6).
+#: not Operator-tunable configuration.
 BACKEND_LITERAL_VARIABLES = frozenset({"ENVIRONMENT", "DB_SECRET_NAME"})
 FRONTEND_LITERAL_VARIABLES = frozenset({"ENVIRONMENT", "PORT"})
 
-#: Repository root, used to inspect the Sample_Application declarations (Req 13.7).
+#: Repository root, used to inspect the Sample_Application declarations.
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
 #: Packages that would let the Sample_Application call Parameter_Store itself.
 #: None of them may be declared: the values arrive as plain environment variables
-#: resolved by the ECS agent (Req 13.7).
+#: resolved by the ECS agent.
 AWS_SDK_PACKAGES = ("boto3", "botocore", "aioboto3", "aiobotocore", "awscli")
 
 #: Source markers of an AWS SDK client in either component of the
-#: Sample_Application (Req 13.7).
+#: Sample_Application.
 AWS_SDK_SOURCE_MARKERS = ("boto3", "botocore", "@aws-sdk/", "aws-sdk")
 
 #: Marker CloudFormation leaves behind when a value is read from Parameter_Store
-#: at synthesis or deployment time instead of being referenced by ARN (Req 13.4).
+#: at synthesis or deployment time instead of being referenced by ARN.
 SYNTH_TIME_LOOKUP_MARKER = "{{resolve:ssm:"
 
 
@@ -133,7 +134,7 @@ SYNTH_TIME_LOOKUP_MARKER = "{{resolve:ssm:"
 # Synthesis and template reading helpers
 # ----------------------------------------------------------------------
 def _with_domain(config: EnvironmentConfig) -> EnvironmentConfig:
-    """Adds a domain and hosted zone to the Environment to enable HTTPS (Req 3.2)."""
+    """Adds a domain and hosted zone to the Environment to enable HTTPS."""
     return dataclasses.replace(
         config,
         domain_name=f"{config.env_name}.example.com",
@@ -296,14 +297,17 @@ def _referenced_parameter(value_from: object, names_by_logical_id: dict[str, str
 
 
 def _expected_parameter_names(config: EnvironmentConfig) -> set[str]:
-    """Expected full path of the documented keys of the Environment (Req 13.1)."""
-    prefix = f"/{config.project}/{config.env_name}/"
+    """Expected full path of the documented keys of the Environment."""
+    prefix = environment_path_prefix(config.project, config.env_name)
     return {f"{prefix}{key}" for key in PARAMETER_KEYS.values()}
 
 
 def _parameter_name(config: EnvironmentConfig, variable: str) -> str:
     """Path of the parameter injected as ``variable`` in the Environment."""
-    return f"/{config.project}/{config.env_name}/{PARAMETER_KEYS[variable]}"
+    return (
+        environment_path_prefix(config.project, config.env_name)
+        + PARAMETER_KEYS[variable]
+    )
 
 
 def _role_statements(template: Template, role_name: str) -> list[dict]:
@@ -330,13 +334,13 @@ def _actions(statement: dict) -> set[str]:
 
 
 # ----------------------------------------------------------------------
-# Reqs 3.2, 8.4: HTTPS listener with TLS 1.2 or higher
+# HTTPS listener with TLS 1.2 or higher
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", ["dev_template", "prod_template"])
 def test_https_listener_uses_a_certificate_and_tls_12_or_higher(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """The public entry point encrypts with TLS >= 1.2 (Reqs 3.2, 8.4)."""
+    """The public entry point encrypts with TLS >= 1.2."""
     template: Template = request.getfixturevalue(fixture_name)
 
     listener = _listener(template, HTTPS_PORT)
@@ -352,7 +356,7 @@ def test_https_listener_uses_a_certificate_and_tls_12_or_higher(
 def test_certificate_covers_the_environment_domain(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """The certificate is valid for the Environment domain (Req 3.2)."""
+    """The certificate is valid for the Environment domain."""
     template: Template = request.getfixturevalue(fixture_name)
     env_name = "dev" if fixture_name == "dev_template" else "prod"
 
@@ -366,13 +370,13 @@ def test_certificate_covers_the_environment_domain(
 
 
 # ----------------------------------------------------------------------
-# Reqs 3.5, 8.5: HTTP -> HTTPS redirect
+# HTTP -> HTTPS redirect
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", ["dev_template", "prod_template"])
 def test_http_listener_redirects_permanently_to_https(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """Unencrypted traffic is redirected with a 301 to HTTPS (Reqs 3.5, 8.5)."""
+    """Unencrypted traffic is redirected with a 301 to HTTPS."""
     template: Template = request.getfixturevalue(fixture_name)
 
     listener = _listener(template, HTTP_PORT)
@@ -393,7 +397,7 @@ def test_http_listener_redirects_permanently_to_https(
 def test_without_domain_the_environment_has_no_tls_and_serves_over_http(
     dev_without_domain_template: Template,
 ) -> None:
-    """Without a domain there is no certificate nor HTTPS listener (Reqs 3.2, 8.4)."""
+    """Without a domain there is no certificate nor HTTPS listener."""
     template = dev_without_domain_template
     config = get_dev_config()
 
@@ -410,13 +414,13 @@ def test_without_domain_the_environment_has_no_tls_and_serves_over_http(
 
 
 # ----------------------------------------------------------------------
-# Reqs 2.1, 3.1: /api/* routing to the Backend_API, default to the Frontend
+# /api/* routing to the Backend_API, default to the Frontend
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", ["dev_template", "prod_template"])
 def test_api_path_routes_to_the_backend_and_the_rest_to_the_frontend(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """``/api/*`` goes to the Backend_API and the rest to the Frontend (Reqs 2.1, 3.1)."""
+    """``/api/*`` goes to the Backend_API and the rest to the Frontend."""
     template: Template = request.getfixturevalue(fixture_name)
     config = get_dev_config() if fixture_name == "dev_template" else get_prod_config()
 
@@ -444,7 +448,7 @@ def test_api_path_routes_to_the_backend_and_the_rest_to_the_frontend(
 def test_each_component_is_served_on_its_own_container_port(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """Frontend on 3000 and Backend_API on 8080 (Reqs 2.1, 3.1)."""
+    """Frontend on 3000 and Backend_API on 8080."""
     template: Template = request.getfixturevalue(fixture_name)
     config = get_dev_config() if fixture_name == "dev_template" else get_prod_config()
 
@@ -453,13 +457,13 @@ def test_each_component_is_served_on_its_own_container_port(
 
 
 # ----------------------------------------------------------------------
-# Reqs 2.5, 2.6: parameterized task count and health checks
+# parameterized task count and health checks
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", ["dev_template", "prod_template"])
 def test_desired_count_of_each_service_comes_from_the_configuration(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """The number of tasks per component is an IaC parameter (Req 2.5)."""
+    """The number of tasks per component is an IaC parameter."""
     template: Template = request.getfixturevalue(fixture_name)
     config = get_dev_config() if fixture_name == "dev_template" else get_prod_config()
 
@@ -476,7 +480,7 @@ def test_desired_count_of_each_service_comes_from_the_configuration(
 def test_health_checks_use_the_configured_path_interval_and_threshold(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """Path, interval and failure threshold come from the configuration (Req 2.6)."""
+    """Path, interval and failure threshold come from the configuration."""
     template: Template = request.getfixturevalue(fixture_name)
     config = get_dev_config() if fixture_name == "dev_template" else get_prod_config()
 
@@ -484,7 +488,7 @@ def test_health_checks_use_the_configured_path_interval_and_threshold(
     frontend = _target_group(template, config, FRONTEND_COMPONENT)
 
     assert backend["HealthCheckPath"] == config.health_check_path
-    # The SSR of the main page is the health check of the Frontend (Req 3.6).
+    # The SSR of the main page is the health check of the Frontend.
     assert frontend["HealthCheckPath"] == FRONTEND_HEALTH_CHECK_PATH
 
     for target_group in (backend, frontend):
@@ -499,7 +503,7 @@ def test_health_checks_use_the_configured_path_interval_and_threshold(
 
 
 def test_custom_counts_and_health_check_parameters_reach_the_template() -> None:
-    """Changing the Environment parameters changes the template (Reqs 2.5, 2.6)."""
+    """Changing the Environment parameters changes the template."""
     config = normalize_config(
         dataclasses.replace(
             _with_domain(get_dev_config()),
@@ -523,13 +527,13 @@ def test_custom_counts_and_health_check_parameters_reach_the_template() -> None:
 
 
 # ----------------------------------------------------------------------
-# Reqs 10.4, 10.5: deployment without service loss and with rollback
+# deployment without service loss and with rollback
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", ["dev_template", "prod_template"])
 def test_both_services_roll_out_without_downtime_and_roll_back_on_failure(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """Rolling update 100/200 and automatic rollback (Reqs 10.4, 10.5)."""
+    """Rolling update 100/200 and automatic rollback."""
     template: Template = request.getfixturevalue(fixture_name)
     config = get_dev_config() if fixture_name == "dev_template" else get_prod_config()
 
@@ -545,13 +549,13 @@ def test_both_services_roll_out_without_downtime_and_roll_back_on_failure(
 
 
 # ----------------------------------------------------------------------
-# Reqs 2.2, 8.2: Database credentials by ARN
+# Database credentials by ARN
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", ["dev_template", "prod_template"])
 def test_database_credentials_are_injected_by_secret_reference(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """Credentials arrive by secret ARN, never by value (Reqs 2.2, 8.2)."""
+    """Credentials arrive by secret ARN, never by value."""
     template: Template = request.getfixturevalue(fixture_name)
     config = get_dev_config() if fixture_name == "dev_template" else get_prod_config()
 
@@ -568,18 +572,17 @@ def test_database_credentials_are_injected_by_secret_reference(
     # No credential travels as a container environment variable.
     assert not set(DB_SECRET_VARIABLES) & set(environment)
     # The only literals left are the structural ones; the identifiers of the
-    # Authentication_Service now arrive by parameter ARN through ``Secrets``
-    # (Reqs 2.3, 13.3).
+    # Authentication_Service now arrive by parameter ARN through ``Secrets``.
     assert environment["ENVIRONMENT"] == config.env_name
     assert set(BACKEND_PARAMETER_VARIABLES) <= set(secrets)
     assert not set(BACKEND_PARAMETER_VARIABLES) & set(environment)
 
 
 def test_frontend_container_has_no_database_secrets(dev_template: Template) -> None:
-    """The Frontend receives no Database credentials (Req 8.2).
+    """The Frontend receives no Database credentials.
 
     Its ``Secrets`` field is not empty any more: it carries the Environment's
-    Parameter_Store references (Req 13.3). What must be absent is any entry
+    Parameter_Store references. What must be absent is any entry
     coming from Secrets_Manager, so the Frontend can neither read nor leak the
     Database credentials.
     """
@@ -603,12 +606,12 @@ def test_frontend_container_has_no_database_secrets(dev_template: Template) -> N
 
 
 # ----------------------------------------------------------------------
-# Reqs 12.1, 12.3: cost defaults of the development Environment
+# cost defaults of the development Environment
 # ----------------------------------------------------------------------
 def test_dev_defaults_use_the_smallest_fargate_task_size(
     dev_without_domain_template: Template,
 ) -> None:
-    """dev uses minimum Fargate CPU and memory and one task (Reqs 12.1, 12.3)."""
+    """dev uses minimum Fargate CPU and memory and one task."""
     template = dev_without_domain_template
     config = get_dev_config()
 
@@ -627,7 +630,7 @@ def test_dev_defaults_use_the_smallest_fargate_task_size(
 def test_dev_cluster_does_not_enable_billable_container_insights(
     dev_without_domain_template: Template,
 ) -> None:
-    """Container Insights stays disabled for cost reasons (Reqs 9.2, 12.3)."""
+    """Container Insights stays disabled for cost reasons."""
     clusters = dev_without_domain_template.find_resources("AWS::ECS::Cluster")
     assert len(clusters) == 1
     settings = next(iter(clusters.values()))["Properties"]["ClusterSettings"]
@@ -639,7 +642,7 @@ def test_dev_cluster_does_not_enable_billable_container_insights(
 def test_production_scales_out_without_changing_the_code(
     prod_template: Template,
 ) -> None:
-    """prod raises the task count through configuration only (Reqs 2.5, 12.2)."""
+    """prod raises the task count through configuration only."""
     prod_config = get_prod_config()
 
     assert prod_config.backend_desired_count > get_dev_config().backend_desired_count
@@ -649,7 +652,7 @@ def test_production_scales_out_without_changing_the_code(
     )
 
 # ----------------------------------------------------------------------
-# Reqs 13.1, 13.2: one plain String parameter per documented key, under the
+# one plain String parameter per documented key, under the
 # Environment's path prefix
 # ----------------------------------------------------------------------
 #: Templates of the Environments with HTTPS enabled, with the configuration the
@@ -670,7 +673,7 @@ PARAMETER_FIXTURE_NAMES = [
 def test_compute_stack_creates_the_environment_parameters_as_plain_strings(
     fixture_name: str, config: EnvironmentConfig, request: pytest.FixtureRequest
 ) -> None:
-    """Exactly the 4 documented keys, of type ``String`` (Reqs 13.1, 13.2)."""
+    """Exactly the 4 documented keys, of type ``String``."""
     template: Template = request.getfixturevalue(fixture_name)
 
     template.resource_count_is(PARAMETER_TYPE, len(PARAMETER_KEYS))
@@ -681,19 +684,19 @@ def test_compute_stack_creates_the_environment_parameters_as_plain_strings(
         assert properties["Type"] == "String", name
 
     # Not even as a string inside another resource: every secret stays in
-    # Secrets_Manager (Reqs 4.4, 13.2).
+    # Secrets_Manager.
     assert "SecureString" not in _serialized(template.to_json())
 
 
 # ----------------------------------------------------------------------
-# Req 6.9: the value of each parameter comes from the configuration
+# the value of each parameter comes from the configuration
 # declaration or from a cross-stack reference of the same Environment
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize(("fixture_name", "config"), PARAMETER_FIXTURES)
 def test_parameter_values_come_from_the_configuration_or_a_cross_stack_reference(
     fixture_name: str, config: EnvironmentConfig, request: pytest.FixtureRequest
 ) -> None:
-    """``EnvironmentConfig`` remains the source of truth for the values (Req 6.9)."""
+    """``EnvironmentConfig`` remains the source of truth for the values."""
     template: Template = request.getfixturevalue(fixture_name)
     parameters = _parameters_by_name(template)
 
@@ -708,7 +711,7 @@ def test_parameter_values_come_from_the_configuration_or_a_cross_stack_reference
 
     # Resolved from the Authentication_Service of the same Environment, so they
     # stay CloudFormation references instead of values baked in at synthesis
-    # time (Req 13.4).
+    # time.
     for variable in ("COGNITO_USER_POOL_ID", "COGNITO_CLIENT_ID"):
         value = parameters[_parameter_name(config, variable)]["Value"]
         assert isinstance(value, dict), f"{variable} resolved to a literal: {value}"
@@ -721,7 +724,7 @@ def test_parameter_values_come_from_the_configuration_or_a_cross_stack_reference
 def test_backend_api_url_falls_back_to_the_load_balancer_dns_name(
     dev_without_domain_template: Template,
 ) -> None:
-    """With no domain the public entry point is the load balancer (Req 13.1)."""
+    """With no domain the public entry point is the load balancer."""
     config = get_dev_config()
 
     parameters = _parameters_by_name(dev_without_domain_template)
@@ -733,13 +736,13 @@ def test_backend_api_url_falls_back_to_the_load_balancer_dns_name(
 
 
 # ----------------------------------------------------------------------
-# Reqs 2.3, 3.3, 13.3: both containers reference the parameters by ARN
+# both containers reference the parameters by ARN
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize(("fixture_name", "config"), PARAMETER_FIXTURES)
 def test_both_containers_reference_the_parameters_through_secrets_by_arn(
     fixture_name: str, config: EnvironmentConfig, request: pytest.FixtureRequest
 ) -> None:
-    """Each container gets its configuration by parameter ARN (Reqs 2.3, 3.3, 13.3)."""
+    """Each container gets its configuration by parameter ARN."""
     template: Template = request.getfixturevalue(fixture_name)
     names_by_logical_id = _parameter_names_by_logical_id(template)
 
@@ -754,7 +757,7 @@ def test_both_containers_reference_the_parameters_through_secrets_by_arn(
             value_from = secrets[variable]
             rendered = _serialized(value_from)
             # A Parameter_Store ARN the ECS agent resolves at task start, never
-            # the value itself (Reqs 8.2, 13.3).
+            # the value itself.
             assert ":ssm:" in rendered, f"{component}/{variable}: {rendered}"
             assert ":parameter" in rendered, f"{component}/{variable}: {rendered}"
             # And it points at the parameter of this Environment's path.
@@ -767,7 +770,7 @@ def test_both_containers_reference_the_parameters_through_secrets_by_arn(
 def test_only_the_structural_values_remain_literal_in_the_environment_field(
     fixture_name: str, config: EnvironmentConfig, request: pytest.FixtureRequest
 ) -> None:
-    """The migrated keys left ``Environment`` for good (Reqs 13.3, 13.6)."""
+    """The migrated keys left ``Environment`` for good."""
     template: Template = request.getfixturevalue(fixture_name)
 
     backend = _container_environment(_container(template, config, BACKEND_COMPONENT))
@@ -783,7 +786,7 @@ def test_only_the_structural_values_remain_literal_in_the_environment_field(
     # ``PORT`` is structural: it must match the port mapping and the target group.
     assert frontend["PORT"] == str(FRONTEND_PORT)
     # ``DB_SECRET_NAME`` is a pointer to the Secrets_Manager resource of the same
-    # deployment, used by the fail-fast startup (Req 8.3), never the value.
+    # deployment, used by the fail-fast startup, never the value.
     assert "DB_SECRET_NAME" in backend
     assert DB_PASSWORD_ENV not in _serialized(backend["DB_SECRET_NAME"])
 
@@ -794,13 +797,13 @@ def test_only_the_structural_values_remain_literal_in_the_environment_field(
 
 
 # ----------------------------------------------------------------------
-# Reqs 8.1, 13.5: the task role reads only its own Environment's prefix
+# the task role reads only its own Environment's prefix
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize(("fixture_name", "config"), PARAMETER_FIXTURES)
 def test_task_roles_read_parameters_only_under_the_environment_prefix(
     fixture_name: str, config: EnvironmentConfig, request: pytest.FixtureRequest
 ) -> None:
-    """No task role can reach another Environment's path (Reqs 8.1, 13.5)."""
+    """No task role can reach another Environment's path."""
     template: Template = request.getfixturevalue(fixture_name)
     other_env_name = "prod" if config.env_name == "dev" else "dev"
 
@@ -814,7 +817,7 @@ def test_task_roles_read_parameters_only_under_the_environment_prefix(
             if any(action.startswith("ssm:") for action in _actions(statement))
         ]
         # A single statement, and it is the only permission the role holds: the
-        # task role starts empty and receives nothing else (Req 8.1).
+        # task role starts empty and receives nothing else.
         assert len(parameter_statements) == 1, role_name
         assert len(statements) == 1, role_name
 
@@ -827,17 +830,21 @@ def test_task_roles_read_parameters_only_under_the_environment_prefix(
         rendered = _serialized(resource)
         assert resource != "*", role_name
         # Scoped to this Environment's prefix, and to nothing beyond it.
-        assert f"parameter/{config.project}/{config.env_name}/*" in rendered, rendered
-        assert f"/{config.project}/{other_env_name}/" not in rendered, rendered
+        expected_scope = environment_path_prefix(config.project, config.env_name)
+        assert f"parameter{expected_scope}*" in rendered, rendered
+        assert (
+            environment_path_prefix(config.project, other_env_name)
+            not in rendered
+        ), rendered
 
 
 def test_dev_and_prod_templates_share_no_parameter_prefix(
     dev_template: Template, prod_template: Template
 ) -> None:
-    """The path prefix is the isolation unit between Environments (Req 13.5)."""
+    """The path prefix is the isolation unit between Environments."""
     dev_config, prod_config = get_dev_config(), get_prod_config()
-    dev_prefix = f"/{dev_config.project}/{dev_config.env_name}/"
-    prod_prefix = f"/{prod_config.project}/{prod_config.env_name}/"
+    dev_prefix = environment_path_prefix(dev_config.project, dev_config.env_name)
+    prod_prefix = environment_path_prefix(prod_config.project, prod_config.env_name)
 
     dev_names = set(_parameters_by_name(dev_template))
     prod_names = set(_parameters_by_name(prod_template))
@@ -858,23 +865,23 @@ def test_dev_and_prod_templates_share_no_parameter_prefix(
 
 
 # ----------------------------------------------------------------------
-# Req 13.4: no value read from Parameter_Store at synthesis time
+# no value read from Parameter_Store at synthesis time
 # ----------------------------------------------------------------------
 @pytest.mark.parametrize("fixture_name", PARAMETER_FIXTURE_NAMES)
 def test_template_contains_no_synth_time_parameter_lookup(
     fixture_name: str, request: pytest.FixtureRequest
 ) -> None:
-    """Parameters are created and referenced, never read at synth time (Req 13.4)."""
+    """Parameters are created and referenced, never read at synth time."""
     template: Template = request.getfixturevalue(fixture_name)
 
     assert SYNTH_TIME_LOOKUP_MARKER not in _serialized(template.to_json())
 
 
 # ----------------------------------------------------------------------
-# Req 13.7: the Sample_Application cannot call Parameter_Store
+# the Sample_Application cannot call Parameter_Store
 # ----------------------------------------------------------------------
 def test_sample_application_declares_no_parameter_store_client() -> None:
-    """Configuration arrives as plain environment variables (Req 13.7).
+    """Configuration arrives as plain environment variables.
 
     Parameter_Store is a delivery mechanism resolved by the ECS agent: neither
     component declares an AWS SDK, so neither one is able to call

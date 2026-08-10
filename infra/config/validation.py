@@ -2,20 +2,20 @@
 
 This module validates and normalizes
 :class:`~config.environments.EnvironmentConfig` instances BEFORE any CDK stack
-is instantiated (Reqs 1.5, 1.7, 2.6, 2.7, 4.3, 4.6). An invalid parameter
+is instantiated. An invalid parameter
 raises :class:`ConfigValidationError` with a message identifying the
 Environment, the parameter and the invalid value, so that ``cdk synth``/
 ``cdk deploy`` fail without applying any change.
 
 Rules enforced (see design.md):
 
-- ``backend_desired_count`` and ``frontend_desired_count`` integers >= 1 (Reqs 2.5, 2.7)
-- Well-formed CIDRs that do not overlap across Environments (Req 1.7)
-- ``db_backup_retention_days`` >= 7 in prod, >= 1 elsewhere (Req 4.3)
+- ``backend_desired_count`` and ``frontend_desired_count`` integers >= 1
+- Well-formed CIDRs that do not overlap across Environments
+- ``db_backup_retention_days`` >= 7 in prod, >= 1 elsewhere
 - ``egress_mode`` in {"nat", "endpoints"}; ``nat_gateways`` >= 0, and >= 1
-  when ``egress_mode == "nat"`` (Reqs 1.5, 12.3)
-- Positive health check parameters (Req 2.6)
-- Normalization: ``env_name == "prod"`` forces ``db_deletion_protection = True`` (Req 4.6)
+  when ``egress_mode == "nat"``
+- Positive health check parameters
+- Normalization: ``env_name == "prod"`` forces ``db_deletion_protection = True``
 """
 
 import ipaddress
@@ -24,10 +24,10 @@ from dataclasses import replace
 
 from config.environments import EnvironmentConfig
 
-#: Name of the production Environment (invariants of Reqs 4.3 and 4.6).
+#: Name of the production Environment.
 PROD_ENV_NAME = "prod"
 
-#: Supported internet egress modes (Req 1.5).
+#: Supported internet egress modes.
 VALID_EGRESS_MODES = frozenset({"nat", "endpoints"})
 
 
@@ -48,7 +48,7 @@ class ConfigValidationError(ValueError):
 def _require_int(config: EnvironmentConfig, parameter: str, minimum: int) -> None:
     """Require ``parameter`` to be an integer (not bool) >= ``minimum``."""
     value = getattr(config, parameter)
-    # bool is a subclass of int; it is rejected explicitly (Req 2.7: "is not an integer").
+    # bool is a subclass of int; it is rejected explicitly: "is not an integer").
     if isinstance(value, bool) or not isinstance(value, int):
         raise ConfigValidationError(
             config.env_name, parameter, value, "is not an integer"
@@ -60,7 +60,7 @@ def _require_int(config: EnvironmentConfig, parameter: str, minimum: int) -> Non
 
 
 def _parse_cidr(config: EnvironmentConfig) -> ipaddress.IPv4Network:
-    """Validate that ``vpc_cidr`` is a well-formed IPv4 CIDR block (Req 1.7)."""
+    """Validate that ``vpc_cidr`` is a well-formed IPv4 CIDR block."""
     value = config.vpc_cidr
     if not isinstance(value, str):
         raise ConfigValidationError(
@@ -83,7 +83,7 @@ def normalize_config(config: EnvironmentConfig) -> EnvironmentConfig:
     """Normalize a configuration by applying the production invariants.
 
     In prod, ``db_deletion_protection = True`` is enforced regardless of the
-    input value (Req 4.6); in every other Environment the input value is kept
+    input value; in every other Environment the input value is kept
     as provided.
     """
     if config.env_name == PROD_ENV_NAME and config.db_deletion_protection is not True:
@@ -97,18 +97,18 @@ def validate_config(config: EnvironmentConfig) -> None:
     Raises :class:`ConfigValidationError` on the first invalid parameter. It
     instantiates no stack and does not modify the Environment.
     """
-    # Instance counts: integers >= 1 (Reqs 2.5, 2.7)
+    # Instance counts: integers >= 1
     _require_int(config, "backend_desired_count", minimum=1)
     _require_int(config, "frontend_desired_count", minimum=1)
 
-    # Well-formed CIDR (Req 1.7); overlap is validated across Environments.
+    # Well-formed CIDR; overlap is validated across Environments.
     _parse_cidr(config)
 
-    # Backup retention: >= 7 in prod, >= 1 elsewhere (Req 4.3)
+    # Backup retention: >= 7 in prod, >= 1 elsewhere
     retention_min = 7 if config.env_name == PROD_ENV_NAME else 1
     _require_int(config, "db_backup_retention_days", minimum=retention_min)
 
-    # Internet egress (Reqs 1.5, 12.3)
+    # Internet egress
     if config.egress_mode not in VALID_EGRESS_MODES:
         raise ConfigValidationError(
             config.env_name,
@@ -119,7 +119,7 @@ def validate_config(config: EnvironmentConfig) -> None:
     nat_minimum = 1 if config.egress_mode == "nat" else 0
     _require_int(config, "nat_gateways", minimum=nat_minimum)
 
-    # Backend_API health check: positive parameters (Req 2.6)
+    # Backend_API health check: positive parameters
     _require_int(config, "health_check_interval_seconds", minimum=1)
     _require_int(config, "health_check_unhealthy_threshold", minimum=1)
     if not config.health_check_path or not isinstance(config.health_check_path, str):
@@ -137,8 +137,8 @@ def validate_environments(
     """Normalize and validate every Environment before any synthesis.
 
     Applies the production normalization, validates each Environment
-    individually and checks that CIDRs do not overlap across Environments
-    (Req 1.7). Returns the normalized configurations indexed by Environment
+    individually and checks that CIDRs do not overlap across Environments.
+    Returns the normalized configurations indexed by Environment
     name, ready to instantiate the stacks.
     """
     normalized: dict[str, EnvironmentConfig] = {}
